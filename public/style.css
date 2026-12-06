@@ -106,3 +106,32 @@ input:focus{outline:2px solid var(--yellow);outline-offset:1px}
   .lockhint{display:none}
 }
 .r{color:var(--red)}.y{color:var(--yellow)}.b{color:var(--blue)}.m{color:var(--mute)}
+
+.ships{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.hpb{display:block;height:4px;margin-top:3px;background:rgba(0,0,0,.55);border-radius:2px;overflow:hidden;min-width:34px}
+.hpb b{display:block;height:100%;background:#ff6a55;width:100%}
+.mk .hpb{position:absolute;left:0;right:0;top:100%;margin-top:4px}
+.al .hpb{width:60px;margin:3px auto 0}.al .hpb.wide{width:120px}
+.hd .hpb{width:100%;min-width:56px}.hd .hpb b{background:var(--blue)}
+.gauge{position:absolute;margin:-60px 0 0 -60px;overflow:visible}
+.gauge path{fill:none;stroke-width:4;stroke-linecap:round}
+.gauge .gbg{stroke:rgba(255,255,255,.15)}
+.gauge .gfg{stroke:var(--green);stroke-dasharray:100;stroke-dashoffset:0;transition:stroke-dashoffset .2s}
+.gauge text{fill:var(--ink);font-size:11px;font-weight:700}
+.dmgarc{width:110px;height:22px;border-top:5px solid rgba(255,60,40,.95);border-radius:50% 50% 0 0/100% 100% 0 0;filter:drop-shadow(0 0 6px rgba(255,40,20,.9))}
+.threat{width:0;height:0;border:8px solid transparent;border-left:13px solid var(--orange);filter:drop-shadow(0 0 4px rgba(255,120,0,.9));animation:blink .3s infinite alternate}
+@keyframes blink{to{opacity:.35}}
+.threattxt{position:absolute;left:50%;top:calc(50% + 96px);transform:translateX(-50%);color:var(--orange);font-weight:700;font-size:14px}
+#compass{display:block;margin:6px auto 0;width:360px;height:34px;max-width:70vw}
+.pitch{font-size:12px;color:var(--mute);margin-top:2px}
+.toast{position:absolute;left:50%;top:58%;transform:translateX(-50%);background:var(--panel);border:1px solid var(--line);padding:6px 16px;border-radius:999px;font-size:14px}
+.flash{position:absolute;inset:0;background:#e8f4ff;opacity:0;pointer-events:none}
+.bar.thin{height:4px;margin-top:4px}
+.cross.cp{border-color:rgba(120,255,190,.85)}
+.tb.view{right:250px;bottom:230px;width:62px;height:62px;font-size:12px}
+.tb.slow{left:190px;bottom:120px;width:56px;height:56px;font-size:12px}
+.tb.fast{left:190px;bottom:190px;width:56px;height:56px;font-size:12px}
+@media (max-width:760px){#compass{width:240px}.pitch{display:none}.gauge{transform:scale(.8)}}
+.incp .wpn{display:none}
+.threattxt{top:calc(50% + 120px)}
+.toast{top:auto;bottom:130px}

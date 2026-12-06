@@ -18,19 +18,17 @@
     <p class="intro">기계군 레기온이 피난 함대를 덮쳐요. 동료들과 함께 모함 헤스페리아를 지키고, 다섯 번째 웨이브의 중계함을 파괴하면 다음 섹터로 도약해요.</p>
     <form id="joinForm" autocomplete="off">
       <label class="fld"><span>콜사인</span><input id="name" maxlength="12" placeholder="예: 매버릭" required></label>
-      <div class="ships" role="radiogroup" aria-label="기체 선택">
-        <label class="ship"><input type="radio" name="ship" value="kestrel" checked><img src="/tex/kestrel_front.jpg" alt=""><b>케스트렐</b><small>장갑 100 · 미사일 6 · 화력 중심</small></label>
-        <label class="ship"><input type="radio" name="ship" value="sparrow"><img src="/tex/sparrow_front.jpg" alt=""><b>스패로우</b><small>장갑 80 · 미사일 4 · 빠르고 민첩</small></label>
-      </div>
+      <div class="ships" id="ships" role="radiogroup" aria-label="기체 선택"></div>
       <label class="fld"><span>방 코드 <em>(비우면 공개 방)</em></span><input id="room" maxlength="12" placeholder="친구끼리 같은 코드 입력"></label>
       <button id="go" type="submit" disabled>함선 불러오는 중…</button>
       <p id="lobMsg" class="lobmsg" role="status"></p>
     </form>
     <details class="keys"><summary>조작법</summary>
       <ul>
-        <li><b>마우스</b> 기수 방향 (화면 클릭 시 마우스 잠금)</li>
-        <li><b>좌클릭 / Space</b> 기관포 · <b>우클릭 / F</b> 유도 미사일 (적을 조준선 안에 잠시 두면 잠김)</li>
-        <li><b>W / S</b> 추력 · <b>Shift</b> 부스트 · <b>A / D</b> 롤</li>
+        <li><b>마우스</b> 기수 방향 (화면 클릭 시 마우스 잠금) · <b>H</b> 누르는 동안 모함 쪽으로 자동 선회</li>
+        <li><b>좌클릭 / Space</b> 기관포 · <b>우클릭 / F</b> 특수 무기 (미사일·어뢰는 조준선 안에 잠시 두면 잠김)</li>
+        <li><b>W / S · 휠</b> 추력 (0까지 내리면 정지) · <b>X</b> 즉시 정지 · <b>Shift</b> 부스트</li>
+        <li><b>V</b> 시점 전환 (근접 / 원거리 / 조종석) · <b>L</b> 수평 유지 ↔ 자유 비행 (자유 비행은 A/D 롤)</li>
         <li><b>Tab</b> 점수판 · 모함 가까이 있으면 장갑 수리와 미사일 재보급</li>
         <li><b>모바일</b> 왼쪽 드래그 조종 · 오른쪽 버튼 사격</li>
       </ul>
@@ -44,20 +42,28 @@
     <div class="lbl">모함 헤스페리아</div>
     <div class="val"><span id="mHp">1500</span><small> / 1,500</small></div>
     <div class="bar"><i id="mBar" style="background:var(--blue)"></i></div>
-    <div class="hounds"><span>호위함</span><span id="h0" class="hd">하운드 1</span><span id="h1" class="hd">하운드 2</span></div>
+    <div class="hounds"><span>호위함</span><span id="h0" class="hd">하운드 1<i class="hpb ally"><b id="h0b"></b></i></span><span id="h1" class="hd">하운드 2<i class="hpb ally"><b id="h1b"></b></i></span></div>
   </div>
-  <div class="topc"><div class="lbl" id="secLbl">섹터 1</div><div class="val" id="waveLbl">집결 중</div></div>
+  <div class="topc"><div class="lbl" id="secLbl">섹터 1</div><div class="val" id="waveLbl">집결 중</div><canvas id="compass" width="360" height="34"></canvas><div class="pitch"><span id="pitchV">▲ 0°</span> · <span id="modeV"></span></div></div>
   <div id="alert" class="alert" hidden></div>
   <div id="feed" class="feed"></div>
   <div id="marks"></div>
   <div id="cross" class="cross"></div>
+  <svg id="gauge" class="gauge" viewBox="-60 -60 120 120" width="120" height="120" aria-hidden="true">
+    <path d="M -38 30 A 48 48 0 0 1 -38 -30" pathLength="100" class="gbg"/><path id="gHp" d="M -38 30 A 48 48 0 0 1 -38 -30" pathLength="100" class="gfg"/>
+    <path d="M 38 -30 A 48 48 0 0 1 38 30" pathLength="100" class="gbg"/><path id="gBst" d="M 38 30 A 48 48 0 0 0 38 -30" pathLength="100" class="gfg" style="stroke:var(--yellow)"/>
+    <text id="gHpT" x="-44" y="46" text-anchor="middle">100</text>
+  </svg>
+  <div id="threatTxt" class="threattxt" hidden>⚠ 레이저 접근</div>
+  <div id="toast" class="toast" hidden></div>
+  <div id="flash" class="flash"></div>
   <div id="stick" class="stickdot"></div>
   <div id="hitmark" class="hitmark"></div>
   <div class="wpn">
     <div class="panel"><div class="lbl">장갑</div><div class="val" id="hpV">100</div><div class="bar"><i id="hpBar" style="background:var(--green)"></i></div></div>
     <div class="panel"><div class="lbl">기관포</div><div class="val sm" id="heatV">과열 0%</div><div class="bar"><i id="heatBar" style="background:var(--orange)"></i></div></div>
-    <div class="panel"><div class="lbl">유도 미사일</div><div class="val" id="mslV">6</div><div class="sub" id="lockV">　</div></div>
-    <div class="panel"><div class="lbl">속도 · 부스트</div><div class="val sm" id="spdV">180 m/s</div><div class="bar"><i id="bstBar" style="background:var(--yellow)"></i></div></div>
+    <div class="panel"><div class="lbl" id="specLbl">유도 미사일</div><div class="val" id="mslV">6</div><div class="sub" id="lockV">　</div></div>
+    <div class="panel"><div class="lbl">속도 · 추력 · 부스트</div><div class="val sm" id="spdV">0 m/s</div><div class="bar"><i id="thrBar" style="background:var(--blue)"></i></div><div class="bar thin"><i id="bstBar" style="background:var(--yellow)"></i></div></div>
   </div>
   <canvas id="radar" width="220" height="220"></canvas>
   <div id="score" class="scoreboard" hidden></div>
@@ -69,6 +75,9 @@
     <button id="tFire" class="tb fire">사격</button>
     <button id="tMsl" class="tb msl">미사일</button>
     <button id="tBoost" class="tb bst">부스트</button>
+    <button id="tView" class="tb view">시점</button>
+    <button id="tSlow" class="tb slow">감속</button>
+    <button id="tFast" class="tb fast">가속</button>
   </div>
   <div id="lockHint" class="lockhint">화면을 클릭하면 마우스로 조종해요</div>
 </div>

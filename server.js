@@ -122,14 +122,14 @@ function startWave(R) {
 function fireBolt(R, from, dir, dmg = 8, spread = 0.03) {
   const d = norm(add(dir, mul(randDir(), spread)));
   const v = mul(d, BOLT_SPEED);
-  R.bolts.push({ p: from.slice(), v, life: 3.2, dmg });
+  R.bolts.push({ p: from.slice(), o: from.slice(), v, life: 3.2, dmg });
   R.ev.push(['b', r1(from[0]), r1(from[1]), r1(from[2]), r1(v[0]), r1(v[1]), r1(v[2])]);
 }
 
-function damagePlayer(R, pl, d) {
+function damagePlayer(R, pl, d, src) {
   if (!pl.alive) return;
   pl.hp -= d;
-  R.ev.push(['h', pl.id, Math.round(d)]);
+  R.ev.push(['h', pl.id, Math.round(d), ...(src ? src.map(r1) : [])]);
   if (pl.hp <= 0) {
     pl.hp = 0; pl.alive = false; pl.respawnAt = R.time + 5; pl.deaths++; R.rosterDirty = true;
     R.ev.push(['x', r1(pl.p[0]), r1(pl.p[1]), r1(pl.p[2]), 14]);
@@ -214,7 +214,7 @@ function tickEnemy(R, e, dt) {
       const d = dist(e.p, pl.p);
       if (e.st === 'run') {
         steer(e, sub(add(pl.p, mul(pl.v || [0, 0, 0], d / 400)), e.p), dt);
-        if (d < 28) { damagePlayer(R, pl, 22); e.st = 'ext'; e.stT = 2.5; e.ext = add(e.p, mul(add(e.f, randDir()), 700)); }
+        if (d < 20 + SHIPS[pl.ship].hitR) { damagePlayer(R, pl, 22, e.p); e.st = 'ext'; e.stT = 2.5; e.ext = add(e.p, mul(add(e.f, randDir()), 700)); }
       } else {
         steer(e, sub(e.ext, e.p), dt);
         if (e.stT <= 0) e.st = 'run';
@@ -318,10 +318,14 @@ function tickRoom(R) {
     if (!pl.joined) continue;
     if (!pl.alive && R.time >= pl.respawnAt) {
       pl.alive = true; pl.hp = SHIPS[pl.ship].hp;
-      const sp = [rnd(-30, 30), -75, -MOTHER.half - 40];
+      const sp = pl.ship === 'hound' ? [rnd(-200, 200), -160, -MOTHER.half - 200] : [rnd(-30, 30), -75, -MOTHER.half - 40];
       pl.p = sp; R.ev.push(['r', pl.id, ...sp]);
     }
     if (pl.alive && motherDist(pl.p) < 220) pl.hp = Math.min(SHIPS[pl.ship].hp, pl.hp + 5 * DT);
+    // 아울 지원기 주변 아군 자동 수리
+    if (pl.alive) for (const o of R.players.values()) {
+      if (o.alive && o.ship === 'owl' && dist(o.p, pl.p) < 500) { pl.hp = Math.min(SHIPS[pl.ship].hp, pl.hp + (o === pl ? 1 : 2.5) * DT); break; }
+    }
   }
 
   // 적
@@ -353,7 +357,7 @@ function tickRoom(R) {
     let hit = false;
     for (const pl of R.players.values()) {
       if (!pl.alive || !pl.joined) continue;
-      if (segPointDist(b.p, np, pl.p) < 9) { damagePlayer(R, pl, b.dmg); hit = true; break; }
+      if (segPointDist(b.p, np, pl.p) < SHIPS[pl.ship].hitR) { damagePlayer(R, pl, b.dmg, b.o); hit = true; break; }
     }
     if (!hit && motherDist(np) < 0) { damageMother(R, b.dmg * 0.6); hit = true; }
     if (!hit) for (const h of R.hounds) {
@@ -415,7 +419,7 @@ wss.on('connection', ws => {
       R = getRoom(code);
       if (R.players.size >= 8) { ws.send(JSON.stringify({ t: 'full' })); return; }
       const ship = SHIPS[m.ship] ? m.ship : 'kestrel';
-      pl = { id: nextId++, ws, name: clean(m.name, 12) || '파일럿', ship, p: [0, -75, -MOTHER.half - 40], q: [0, 0, 0, 1], v: [0, 0, 0], hp: SHIPS[ship].hp, alive: true, respawnAt: 0, score: 0, kills: 0, deaths: 0, boost: false, joined: true };
+      pl = { id: nextId++, ws, name: clean(m.name, 12) || '파일럿', ship, p: ship === 'hound' ? [0, -160, -MOTHER.half - 200] : [0, -75, -MOTHER.half - 40], q: [0, 0, 0, 1], v: [0, 0, 0], hp: SHIPS[ship].hp, alive: true, respawnAt: 0, score: 0, kills: 0, deaths: 0, boost: false, joined: true };
       R.players.set(pl.id, pl); R.rosterDirty = true; R.rosterT = 0;
       ws.send(JSON.stringify({ t: 'welcome', id: pl.id, room: code, spawn: pl.p }));
       msg(R, `${pl.name} 합류 (${SHIPS[ship].name})`, 0);
@@ -430,10 +434,14 @@ wss.on('connection', ws => {
       if (Array.isArray(m.v) && m.v.length === 3) pl.v = m.v.map(Number);
       pl.boost = !!m.b;
       if (m.sh > 0) R.ev.push(['sh', pl.id, Math.min(6, m.sh | 0)]);
-      if (m.ms) R.ev.push(['ms', pl.id, m.ms | 0]);
+      if (Array.isArray(m.ms)) for (const x of m.ms.slice(0, 4)) R.ev.push(['ms', pl.id, x | 0, SHIPS[pl.ship].special === 'torpedo' ? 1 : 0]);
+    } else if (m.t === 'heal' && pl.ship === 'owl' && pl.alive && R.time >= (pl.healAt || 0)) {
+      pl.healAt = R.time + 10;
+      for (const o of R.players.values()) if (o.alive && dist(o.p, pl.p) < 450) o.hp = Math.min(SHIPS[o.ship].hp, o.hp + 35);
+      R.ev.push(['heal', pl.id]);
     } else if (m.t === 'hit') {
       const e = R.enemies.get(m.id | 0);
-      const d = Math.min(150, Math.max(0, +m.d || 0));
+      const d = Math.min(SHIPS[pl.ship].maxHit, Math.max(0, +m.d || 0));
       if (e && pl.alive) { e.hp -= d; if (e.hp <= 0) killEnemy(R, e, pl); }
     }
   });

@@ -1,0 +1,17 @@
+{
+  "name": "last-fleet-online",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "최후의 함대: 헤스페리아 — 멀티플레이 협동 우주 전투",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "three": "0.160.0",
+    "ws": "8.18.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

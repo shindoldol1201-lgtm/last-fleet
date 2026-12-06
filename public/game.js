@@ -14,6 +14,7 @@ const TYPES = Object.keys(ENEMIES);
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const FWD = V(0, 0, -1), UP = V(0, 1, 0), RIGHT = V(1, 0, 0);
 const TOUCH = matchMedia('(pointer: coarse)').matches;
+document.body.classList.toggle('is-touch', TOUCH);
 
 // ---------------- 렌더러 ----------------
 const canvas = $('view');
@@ -460,6 +461,20 @@ canvas.addEventListener('mousedown', e => {
 addEventListener('mouseup', e => { if (e.button === 0) firing = false; });
 addEventListener('contextmenu', e => e.preventDefault());
 addEventListener('wheel', e => { if (!joined) return; me.throttle = Math.max(0, Math.min(1, me.throttle - Math.sign(e.deltaY) * 0.08)); }, { passive: true });
+// 메뉴: 데스크톱은 Esc(마우스 잠금 해제) 또는 버튼, 모바일은 버튼
+function openMenu() { if (!joined) return; $('menu').hidden = false; firing = false; $('mResume').focus(); }
+function closeMenu() { $('menu').hidden = true; if (!TOUCH) canvas.requestPointerLock?.(); }
+function leaveGame() {
+  joined = false; try { net.ws && net.ws.close(); } catch {}
+  const q = new URLSearchParams(); const room = $('room').value.trim(); if (room) q.set('room', room);
+  sessionStorage.setItem('lf_left', '1');
+  location.href = location.pathname + (q.toString() ? '?' + q : '');
+}
+$('exitBtn').addEventListener('click', openMenu);
+$('mResume').addEventListener('click', closeMenu);
+$('mQuit').addEventListener('click', leaveGame);
+addEventListener('keydown', e => { if (e.code === 'Escape' && joined && !$('menu').hidden) closeMenu(); });
+document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && joined && !TOUCH && me.alive) openMenu(); });
 document.addEventListener('pointerlockchange', () => { $('lockHint').hidden = document.pointerLockElement === canvas || TOUCH; if (!document.pointerLockElement) firing = false; });
 addEventListener('mousemove', e => {
   if (document.pointerLockElement !== canvas) return;
@@ -481,7 +496,7 @@ function syncYawPitch() {
 let touchStickId = null, touchBoost = false;
 if (TOUCH) {
   const ts = $('tStick'), knob = ts.querySelector('i');
-  ts.addEventListener('pointerdown', e => { touchStickId = e.pointerId; ts.setPointerCapture(e.pointerId); audioInit(); moveStick(e); });
+  ts.addEventListener('pointerdown', e => { touchStickId = e.pointerId; try { ts.setPointerCapture(e.pointerId); } catch {} audioInit(); moveStick(e); });
   ts.addEventListener('pointermove', e => { if (e.pointerId === touchStickId) moveStick(e); });
   const end = e => { if (e.pointerId === touchStickId) { touchStickId = null; knob.style.transform = ''; } };
   ts.addEventListener('pointerup', end); ts.addEventListener('pointercancel', end);
@@ -1266,6 +1281,8 @@ function drawHud(dt) {
     $('mslV').innerHTML = `${me.ammo} <small>/ ${S.ammo}</small>`;
     $('lockV').textContent = S.special === 'salvo' ? `자동 조준 · 최대 ${S.salvoN}발` : S.special === 'mine' ? '뒤로 투하 · 근접 폭발' : me.target ? (me.lockT >= lockTime() ? '● 잠김 · 발사 가능' : '잠그는 중…') : '　';
   }
+  // 터치: 특수 버튼에 남은 탄·재사용 시간 표시
+  if (TOUCH) $('tMsl').innerHTML = `${SPEC_SHORT[S.special]}<br><small>${COOLDOWN_SPEC(S.special) ? (me.abT > 0 ? '작동' : me.specCd > 0 ? Math.ceil(me.specCd) + '초' : '준비') : me.ammo}</small>`;
   $('spdV').textContent = `${me.speed | 0} m/s`; $('thrBar').style.width = (me.throttle * 100) + '%'; $('bstBar').style.width = (me.boost * 100) + '%';
   $('hud').classList.toggle('cloaked', me.cloakT > 0);
   $('modeV').textContent = `${VIEW_NAMES[view]} · ${assist ? '수평 유지' : '자유 비행'}`;
@@ -1892,6 +1909,7 @@ const speedMul = () => {
 
 // ---------------- 시작 ----------------
 function lobMsg(t) { $('lobMsg').textContent = t; }
+if (sessionStorage.getItem('lf_left')) { sessionStorage.removeItem('lf_left'); setTimeout(() => lobMsg('게임에서 나왔어요. 기체를 바꾸거나 다시 출격할 수 있어요'), 0); }
 // 로비: 모드(협동/대전) + 진영 탭 + 기체 카드
 const FAC_NAME = { hum: ['휴먼 함대', '휴먼 팀'], leg: ['레기온 노획 기체', '레기온 팀'] };
 let lobFac = SHIPS[localStorage.getItem('lf_ship')]?.fac || 'hum';

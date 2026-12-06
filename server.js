@@ -167,6 +167,7 @@ function fireBolt(R, from, dir, dmg = 8, spread = 0.03) {
 
 function damagePlayer(R, pl, d, src, killer) {
   if (!pl.alive) return;
+  if (pl.protUntil > R.time) d *= 0.5;   // 회피 기동 / 방어막
   pl.hp -= d;
   R.ev.push(['h', pl.id, Math.round(d), ...(src ? src.map(r1) : [])]);
   if (pl.hp <= 0) {
@@ -215,7 +216,7 @@ function nearestPlayer(R, p, maxD = Infinity) {
 function steer(e, desired, dt, speedMul = 1) {
   const T = ENEMIES[e.type];
   e.f = turnToward(e.f, norm(desired), T.turn * dt);
-  e.p = add(e.p, mul(e.f, T.speed * speedMul * dt));
+  e.p = add(e.p, mul(e.f, T.speed * speedMul * (e.slow > e.now ? 0.3 : 1) * dt));
   // 모함 선체 관통 방지
   const md = motherDist(e.p);
   if (md < T.r && e.type !== 'torp') {
@@ -233,7 +234,8 @@ function aimAt(e, target, tv) {
 }
 function tickEnemy(R, e, dt) {
   const T = ENEMIES[e.type];
-  e.cd -= dt; e.stT -= dt;
+  e.cd -= dt; e.stT -= dt; e.now = R.time;
+  if (e.jam > R.time) e.cd = Math.max(e.cd, 0.25);   // 재밍: 사격 불가
   const ahead = add(e.p, mul(e.f, 6));
   switch (e.type) {
     case 'drone': {
@@ -366,7 +368,7 @@ function tickRoom(R) {
   for (const pl of R.players.values()) {
     if (!pl.joined) continue;
     if (!pl.alive && R.time >= pl.respawnAt && R.phase !== 'over') {
-      pl.alive = true; pl.hp = SHIPS[pl.ship].hp; pl.cloakUntil = 0;
+      pl.alive = true; pl.hp = SHIPS[pl.ship].hp; pl.cloakUntil = pl.jamUntil = pl.markUntil = pl.slowUntil = pl.protUntil = 0;
       const sp = spawnPos(R, pl);
       pl.p = sp; R.ev.push(['r', pl.id, ...sp]);
     }
@@ -442,6 +444,24 @@ function tickRoom(R) {
 
   broadcast(R);
 }
+// 함선 고유 능력 (서버가 판정해야 하는 것만. 나머지는 클라이언트가 명중을 보냄)
+function useAbility(R, pl, m) {
+  const S = SHIPS[pl.ship], t = R.time, k = S.special;
+  pl.abAt = t + (S.cd || 1) - 0.3;
+  const extra = [];
+  const inR = (p, r) => dist(p, pl.p) < r;
+  const foes = r => [...R.players.values()].filter(o => o.alive && o.joined && !friendly(R, o, pl) && inR(o.p, r));
+  const ai = r => [...R.enemies.values()].filter(e => inR(e.p, r));
+  if (k === 'evade') pl.protUntil = t + S.dur;
+  else if (k === 'shield') { for (const o of R.players.values()) if (o.alive && friendly(R, o, pl) && inR(o.p, S.r)) o.protUntil = t + S.dur; }
+  else if (k === 'jam') { ai(S.r).forEach(e => e.jam = t + S.dur); foes(S.r).forEach(o => o.jamUntil = t + S.dur); }
+  else if (k === 'scan') { ai(S.r).forEach(e => e.mark = t + S.dur); foes(S.r).forEach(o => o.markUntil = t + S.dur); }
+  else if (k === 'gravity') { ai(S.r).forEach(e => e.slow = t + S.dur); foes(S.r).forEach(o => o.slowUntil = t + S.dur); }
+  else if (k === 'drain') pl.leechUntil = t + S.dur + 0.5;
+  else if (k === 'bombard' && Array.isArray(m.p) && m.p.length === 3) extra.push(...m.p.map(v => r1(+v || 0)));
+  R.ev.push(['ab', pl.id, k, ...extra]);
+  if (k === 'kamikaze') { damagePlayer(R, pl, 1e6, null); }
+}
 function segPointDist(a, b, p) {
   const ab = sub(b, a), t = Math.max(0, Math.min(1, dot(sub(p, a), ab) / (dot(ab, ab) || 1)));
   return dist(add(a, mul(ab, t)), p);
@@ -451,10 +471,10 @@ function broadcast(R) {
   const P = [], E = [];
   for (const pl of R.players.values()) {
     if (!pl.joined) continue;
-    P.push([pl.id, r1(pl.p[0]), r1(pl.p[1]), r1(pl.p[2]), ...pl.q.map(v => Math.round(v * 1000) / 1000), Math.ceil(pl.hp), pl.alive ? 1 : 0, pl.boost ? 1 : 0, pl.cloakUntil > R.time ? 1 : 0]);
+    P.push([pl.id, r1(pl.p[0]), r1(pl.p[1]), r1(pl.p[2]), ...pl.q.map(v => Math.round(v * 1000) / 1000), Math.ceil(pl.hp), pl.alive ? 1 : 0, pl.boost ? 1 : 0, (pl.cloakUntil > R.time ? 1 : 0) | (pl.jamUntil > R.time ? 2 : 0) | (pl.markUntil > R.time ? 4 : 0) | (pl.slowUntil > R.time ? 8 : 0) | (pl.protUntil > R.time ? 16 : 0)]);
   }
   for (const e of R.enemies.values()) {
-    E.push([e.id, TYPES.indexOf(e.type), r1(e.p[0]), r1(e.p[1]), r1(e.p[2]), Math.round(e.f[0] * 100) / 100, Math.round(e.f[1] * 100) / 100, Math.round(e.f[2] * 100) / 100, Math.round(e.hp / e.max * 100), e.latch ? 1 : 0]);
+    E.push([e.id, TYPES.indexOf(e.type), r1(e.p[0]), r1(e.p[1]), r1(e.p[2]), Math.round(e.f[0] * 100) / 100, Math.round(e.f[1] * 100) / 100, Math.round(e.f[2] * 100) / 100, Math.round(e.hp / e.max * 100), e.latch ? 1 : 0, (e.mark > R.time ? 1 : 0) | (e.jam > R.time ? 2 : 0) | (e.slow > R.time ? 4 : 0)]);
   }
   const snap = JSON.stringify({ t: 's', T: Math.round(R.time * 1000), ph: R.phase, sec: R.sector, wav: R.wave, tm: Math.max(0, Math.ceil(R.timer)), q: R.queue.length, m: Math.ceil(R.mother.hp), md: R.mode, tk: R.tk, lb: Math.ceil(R.hive.hp), h: R.hounds.map(h => Math.max(0, Math.ceil(h.hp))), P, E, ev: R.ev });
   R.ev = [];
@@ -516,14 +536,22 @@ wss.on('connection', ws => {
       const S = SHIPS[pl.ship];
       pl.cloakAt = R.time + S.cd - 0.2; pl.cloakUntil = R.time + S.dur;
       R.ev.push(['ck', pl.id]);
+    } else if (m.t === 'ab' && pl.alive && m.k === SHIPS[pl.ship].special && R.time >= (pl.abAt || 0)) {
+      useAbility(R, pl, m);
+    } else if (m.t === 'leech' && pl.alive && R.time < (pl.leechUntil || 0) && R.time >= (pl.leechAt || 0)) {
+      pl.leechAt = R.time + 0.4;
+      pl.hp = Math.min(SHIPS[pl.ship].hp, pl.hp + Math.min(6, m.n | 0) * 8);
+    } else if (m.t === 'crash' && pl.alive && R.time >= (pl.crashAt || 0)) {
+      pl.crashAt = R.time + 0.6;
+      damagePlayer(R, pl, Math.min(30, Math.max(0, +m.d || 0)), null);
     } else if (m.t === 'hit') {
-      const id = m.id | 0, d = Math.min(SHIPS[pl.ship].maxHit, Math.max(0, +m.d || 0));
+      const id = m.id | 0; let d = Math.min(SHIPS[pl.ship].maxHit, Math.max(0, +m.d || 0));
       if (!pl.alive || !d) return;
-      if (id > 0) { const e = R.enemies.get(id); if (e) { e.hp -= d; if (e.hp <= 0) killEnemy(R, e, pl); } return; }
+      if (id > 0) { const e = R.enemies.get(id); if (e) { if (e.mark > R.time) d *= 1.3; e.hp -= d; if (e.hp <= 0) killEnemy(R, e, pl); } return; }
       if (R.mode !== 'vs' || R.phase !== 'vs') return;
       if (id === -100001 || id === -100002) { const t = id === -100001 ? 0 : 1; if (team(pl) !== t) damageBase(R, t, d, pl); return; }
       const o = R.players.get(-id);
-      if (o && o.alive && o.joined && team(o) !== team(pl)) damagePlayer(R, o, d, pl.p, pl);
+      if (o && o.alive && o.joined && team(o) !== team(pl)) damagePlayer(R, o, o.markUntil > R.time ? d * 1.3 : d, pl.p, pl);
     }
   });
   ws.on('close', () => {

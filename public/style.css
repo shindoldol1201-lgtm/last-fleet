@@ -155,3 +155,10 @@ input:focus{outline:2px solid var(--yellow);outline-offset:1px}
 .ship b em{font-style:normal;font-weight:400;font-size:11px;color:var(--mute);margin-left:4px}
 .vsrow{display:flex;justify-content:space-between;font-size:13px;margin-top:6px}
 #hud.cloaked .vign{opacity:1!important;box-shadow:inset 0 0 160px rgba(60,140,255,.75)}
+
+/* 상태 효과 · 피격 흔들림 · 어두운 분위기 */
+.statustxt{position:absolute;left:50%;top:calc(50% + 150px);transform:translateX(-50%);color:#c9b8ff;font-size:13px;font-weight:700;letter-spacing:.02em;text-shadow:0 0 8px rgba(120,80,255,.7);white-space:nowrap}
+.mk.marked{outline:2px dashed var(--yellow);outline-offset:4px}
+#hud::before{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 58%,rgba(0,0,0,.55) 100%)}
+#hud.glitch{animation:glitch .26s steps(2) 1}
+@keyframes glitch{0%{transform:translate(4px,-2px);filter:hue-rotate(40deg) saturate(2)}25%{transform:translate(-5px,3px)}50%{transform:translate(3px,2px);filter:none}75%{transform:translate(-2px,-3px)}100%{transform:none}}

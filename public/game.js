@@ -7,7 +7,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { SHIPS, SHIP_KEYS, MOTHER, HOUNDS, HOUND, ENEMIES, BULLET_SPEED, TICK_HZ } from '/shared/config.js';
+import { SHIPS, SHIP_KEYS, MOTHER, HOUNDS, HOUND, ENEMIES, BULLET_SPEED, TICK_HZ, VS } from '/shared/config.js';
 
 const $ = id => document.getElementById(id);
 const TYPES = Object.keys(ENEMIES);
@@ -137,7 +137,7 @@ const STD = (o) => new THREE.MeshStandardMaterial(o);
 const EMI = (c, k = 3) => new THREE.MeshStandardMaterial({ color: 0x000000, emissive: new THREE.Color(c).multiplyScalar(k), roughness: 1, metalness: 0 });
 function makeMaterial(name, model, panelScale) {
   const n = name.replace(/\.\d+$/, '');
-  const HULL = { kestrel: 0xd9d6cf, sparrow: 0x8c9aa6, hesperia: 0x8d9095, hound: 0x9a978f, moth: 0xa09a80, owl: 0xbdbdb8 }[model] ?? 0xa0a0a0;
+  const HULL = { kestrel: 0xd9d6cf, sparrow: 0x8c9aa6, hesperia: 0x8d9095, hound: 0x9a978f, moth: 0xa09a80, owl: 0xbdbdb8, anvil: 0x9a9284, marina: 0x8e8a80, pelican: 0xa8a8a2, basilisk: 0x707a84 }[model] ?? 0xa0a0a0;
   if (/^(NavR|NavRed)$/.test(n)) return EMI(0xff2010, 6);
   if (/^(NavG|NavGrn)$/.test(n)) return EMI(0x20ff40, 6);
   if (/^(NozzleHot|Hot)$/.test(n)) return EMI(0xff6a20, 4);
@@ -150,6 +150,16 @@ function makeMaterial(name, model, panelScale) {
   if (n === 'Glow' || n === 'Bay') return EMI(0xff2008, 4);
   if (n === 'Furnace') return EMI(0xff5010, 5);
   if (/^(Thr|LegionThruster)$/.test(n)) return EMI(0xff2810, 4);
+  if (n === 'Lamp') return EMI(0xffe0a0, 3);
+  if (n === 'Strip' || n === 'Energy') return EMI(0xff2a10, 4);
+  if (n === 'Tank') return triplanar(STD({ color: 0xd8d6cc, roughness: .5, metalness: .3 }), panelTex, 1 / panelScale);
+  if (/^Cont\d$/.test(n)) return triplanar(STD({ color: [0x8a3a28, 0x2c5a7a, 0x9a7a2a, 0x4a6a3a, 0x7a7a78, 0x5a3a5a][+n[4]], roughness: .7, metalness: .2 }), panelTex, 1 / panelScale);
+  if (n === 'Wreck') return triplanar(STD({ color: 0x4a4640, roughness: .8, metalness: .3 }), panelTex, 1 / panelScale);
+  if (/^(IDark|CDark)$/.test(n)) return STD({ color: 0x0e0e10, roughness: .3, metalness: 1 });
+  if (/^(InfBody|ColBody|ColPlate)$/.test(n)) {
+    const plate = n === 'ColPlate';
+    return triplanar(STD({ color: plate ? 0x34343a : 0x55555c, roughness: .32, metalness: .85 }), cellTex, 1 / (panelScale * (plate ? 0.6 : 1)), new THREE.Color(2.2, 0.15, 0.05));
+  }
   if (n === 'Glass') return STD({ color: 0x05080d, roughness: .05, metalness: .9 });
   if (/^(Gun|Gunmetal|Void)$/.test(n)) return STD({ color: 0x0c0c0e, roughness: .4, metalness: .8 });
   if (/Steel/.test(n)) return STD({ color: 0x77736c, roughness: .3, metalness: 1 });
@@ -157,7 +167,7 @@ function makeMaterial(name, model, panelScale) {
   if (/^(Org)$/.test(n)) return triplanar(STD({ color: 0xc05518, roughness: .55, metalness: .2 }), panelTex, 1 / panelScale);
   if (n === 'Haz') return triplanar(STD({ color: 0xc89020, roughness: .55, metalness: .2 }), panelTex, 1 / panelScale);
   if (n === 'Panel') return triplanar(STD({ color: 0xffffff, roughness: .3, metalness: .7 }), solarTex, 1 / (panelScale * 0.6));
-  if (/^(Dark|CarrierDark|Mech|Deck)$/.test(n)) return triplanar(STD({ color: 0x3a3c40, roughness: .6, metalness: .5 }), panelTex, 1 / panelScale);
+  if (/^(Dark|CarrierDark|CivDark|Mech|Deck)$/.test(n)) return triplanar(STD({ color: 0x3a3c40, roughness: .6, metalness: .5 }), panelTex, 1 / panelScale);
   if (/^(LDark|LegionDark)$/.test(n)) return STD({ color: 0x0e0e10, roughness: .3, metalness: 1 });
   if (/^(L|Legion|Lancer|Relay)/.test(n)) {
     const plate = /Plate|Ring/.test(n);
@@ -169,20 +179,26 @@ function makeMaterial(name, model, panelScale) {
 
 // ---------------- 모델 불러오기 ----------------
 const MODELS = {
-  kestrel: { len: 16, panel: 1.6 }, sparrow: { len: 14, panel: 1.4 }, moth: { len: 26, panel: 2 }, owl: { len: 34, panel: 2.2 }, hesperia: { len: MOTHER.len, panel: 9 }, hound: { len: HOUND.len, panel: 4 },
+  hesperia: { len: MOTHER.len, panel: 9 }, hound: { len: HOUND.len, panel: 4 }, hive: { file: 'relay', len: VS.hive.len, panel: 18 },
   drone: { len: 9, panel: 1.6 }, lancer: { len: 30, panel: 3 }, stalker: { len: 12, panel: 1.8 }, crusher: { len: 60, panel: 4 }, relay: { len: 380, panel: 16 },
+  kestrel: { len: 16, panel: 1.6 }, sparrow: { len: 14, panel: 1.4 }, moth: { len: 26, panel: 2 }, owl: { len: 34, panel: 2.2 },
+  anvil: { len: 190, panel: 6 }, marina: { len: 210, panel: 6 }, pelican: { len: 280, panel: 7 }, basilisk: { len: 420, panel: 9 },
+  infiltrator: { len: 6, panel: 1.2 }, watcher: { len: 18, panel: 2 }, seeder: { len: 55, panel: 4 }, harvester: { len: 240, panel: 10 }, siege: { len: 850, panel: 20 }, colossus: { len: 2400, panel: 40 },
 };
+const WORLD_MODELS = ['hesperia', 'hound', 'hive', 'drone', 'lancer', 'stalker', 'crusher', 'relay'];
 const HOT = /^(NozzleHot|Hot|HotB|Thr|LegionThruster)$/;
-const protos = {};
-async function loadModels(onProgress) {
-  const loader = new GLTFLoader(); let done = 0; const names = Object.keys(MODELS);
-  await Promise.all(names.map(async name => {
-    const gltf = await loader.loadAsync(`/models/${name}.glb`);
+// 조종석 위치 후보: 앞쪽 것부터 이 순서로 찾는다
+const SEAT = [/^Glass$/, /^BridgeWin$/, /^Cyan$/, /^(Eye|LegionEye)$/, /Win$/];
+const protos = {}, loading = {};
+function loadModel(name) {
+  if (loading[name]) return loading[name];
+  const loader = new GLTFLoader();
+  return loading[name] = loader.loadAsync(`/models/${MODELS[name].file || name}.glb`).then(gltf => {
     const root = gltf.scene; root.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(root), size = box.getSize(V()), center = box.getCenter(V());
     const s = MODELS[name].len / Math.max(size.x, size.y, size.z);
     const norm = new THREE.Matrix4().makeScale(s, s, s).multiply(new THREE.Matrix4().makeTranslation(-center.x, -center.y, -center.z));
-    const groups = {}, engines = [], glass = [];
+    const groups = {}, engines = [], seats = SEAT.map(() => []);
     root.traverse(o => {
       if (!o.isMesh) return;
       const mname = (o.material && o.material.name) || 'Hull';
@@ -192,8 +208,9 @@ async function loadModels(onProgress) {
       g = g.index ? g.toNonIndexed() : g;
       (groups[mname] ||= []).push(g);
       const base = mname.replace(/\.\d+$/, '');
-      if (base === 'Glass' || (name === 'hound' && base === 'Cyan')) { g.computeBoundingBox(); glass.push(g.boundingBox.clone()); }
-      if (HOT.test(mname.replace(/\.\d+$/, ''))) {
+      const si = SEAT.findIndex(r => r.test(base));
+      if (si >= 0) { g.computeBoundingBox(); seats[si].push(g.boundingBox.clone()); }
+      if (HOT.test(base)) {
         g.computeBoundingBox(); const b = g.boundingBox; const c = b.getCenter(V()), sz = b.getSize(V());
         engines.push({ p: c, r: Math.max(sz.x, sz.y) / 2, blue: /HotB/.test(mname) });
       }
@@ -203,12 +220,16 @@ async function loadModels(onProgress) {
       const geo = mergeGeometries(list, false); if (!geo) continue;
       parts.push({ geo, mat: makeMaterial(mname, name, MODELS[name].panel) });
     }
-    // 조종석 위치: 가장 앞쪽(-Z) 유리 덩어리의 중심
-    glass.sort((a, b) => a.getCenter(V()).z - b.getCenter(V()).z);
-    const cockpit = glass.length ? glass[0].getCenter(V()) : V(0, 0, -MODELS[name].len * 0.3);
+    // 조종석: 후보 재질 중 가장 앞쪽(-Z) 덩어리의 중심
+    const list = seats.find(l => l.length) || [];
+    list.sort((a, b) => a.getCenter(V()).z - b.getCenter(V()).z);
+    const cockpit = list.length ? list[0].getCenter(V()) : V(0, 0, -MODELS[name].len * 0.3);
     protos[name] = { parts, engines, cockpit };
-    onProgress(++done / names.length);
-  }));
+  });
+}
+async function loadModels(onProgress) {
+  let done = 0;
+  await Promise.all(WORLD_MODELS.map(n => loadModel(n).then(() => onProgress(++done / WORLD_MODELS.length))));
 }
 function flameMat(color) {
   return new THREE.ShaderMaterial({
@@ -220,14 +241,19 @@ function flameMat(color) {
 }
 const FLAME_GEO = (() => { const g = new THREE.ConeGeometry(1, 1, 12, 1, true); g.rotateX(Math.PI / 2); g.translate(0, 0, 0.5); return g; })(); // 꼭짓점이 +Z
 const flameMats = { red: flameMat(0xff5520), blue: flameMat(0x4a90ff), legion: flameMat(0xff2010) };
-function instance(name, legion = false) {
-  const P = protos[name], g = new THREE.Group();
-  for (const part of P.parts) g.add(new THREE.Mesh(part.geo, part.mat));
-  g.userData.flames = P.engines.map(e => {
-    const f = new THREE.Mesh(FLAME_GEO, legion ? flameMats.legion : e.blue ? flameMats.blue : flameMats.red);
-    f.position.copy(e.p); f.position.z += e.r * 0.3; f.scale.set(e.r * 0.85, e.r * 0.85, e.r * 4); f.userData.base = e.r * 4;
-    g.add(f); return f;
-  });
+// 모델이 아직 없으면 빈 그룹을 먼저 돌려주고, 불러오면 채운다
+function instance(name, legion = SHIPS[name]?.fac === 'leg') {
+  const g = new THREE.Group(); g.userData.flames = [];
+  const fill = () => {
+    const P = protos[name];
+    for (const part of P.parts) g.add(new THREE.Mesh(part.geo, part.mat));
+    g.userData.flames = P.engines.map(e => {
+      const f = new THREE.Mesh(FLAME_GEO, legion ? flameMats.legion : e.blue ? flameMats.blue : flameMats.red);
+      f.position.copy(e.p); f.position.z += e.r * 0.3; f.scale.set(e.r * 0.85, e.r * 0.85, e.r * 4); f.userData.base = e.r * 4;
+      g.add(f); return f;
+    });
+  };
+  if (protos[name]) fill(); else loadModel(name).then(fill);
   return g;
 }
 function setThrottle(obj, k) { for (const f of obj.userData.flames) f.scale.z = f.userData.base * k; }
@@ -274,6 +300,12 @@ function explode(p, size) {
 }
 function tickFlashes(dt) { for (const l of flashes) { l.userData.t += dt; l.intensity = l.userData.max ? l.userData.max * Math.max(0, 1 - l.userData.t / 0.35) : 0; } }
 
+// 표적 공통: AI 적, 대전의 상대 플레이어(id<0), 상대 기지
+const eR = e => e.r ?? ENEMIES[e.type].r;
+const eName = e => e.name ?? ENEMIES[e.type].name;
+function capsuleDist(p) { const z = Math.max(-MOTHER.half, Math.min(MOTHER.half, p.z)); return Math.hypot(p.x, p.y, p.z - z) - MOTHER.radius; }
+// 점 p와 표적 표면 사이 거리
+const eSurf = (e, p) => e.cap ? capsuleDist(p) : p.distanceTo(e.obj.position) - eR(e);
 // 탄환: 늘어난 상자, 가산 혼합
 const tracerGeo = new THREE.BoxGeometry(0.35, 0.35, 1);
 const tracerMats = { me: new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 1.5, 0.5) }), ally: new THREE.MeshBasicMaterial({ color: new THREE.Color(2.0, 1.5, 0.7) }), enemy: new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 0.25, 0.1) }), flak: new THREE.MeshBasicMaterial({ color: new THREE.Color(4, 3.5, 2) }) };
@@ -296,7 +328,7 @@ function tickTracers(dt) {
       // 내 탄환만 클라이언트에서 명중 판정
       for (const e of enemies.values()) {
         if (!e.obj.visible) continue;
-        if (segDist(u.prev, t.position, e.obj.position) < ENEMIES[e.type].r + 1.5) {
+        if (e.cap ? capsuleDist(t.position) < 1.5 : segDist(u.prev, t.position, e.obj.position) < eR(e) + 1.5) {
           hitEnemy(e, u.dmg); t.visible = false;
           puff(t.position, 6, 0xffc070, 0.25); break;
         }
@@ -330,7 +362,7 @@ function tickMissiles(dt) {
     if (e) {
       const to = e.obj.position.clone().sub(M.m.position).normalize();
       M.v.normalize().lerp(to, Math.min(1, M.K.turn * dt)).normalize().multiplyScalar(speed);
-      if (M.m.position.distanceTo(e.obj.position) < ENEMIES[e.type].r + 4 * M.K.scale) {
+      if (eSurf(e, M.m.position) < 4 * M.K.scale) {
         if (M.mine) hitEnemy(e, M.K.dmg);
         explode(M.m.position, M.K.boom); M.life = 0;
       }
@@ -370,10 +402,11 @@ function sound(kind, vol = 1, size = 10) {
 }
 
 // ---------------- 월드: 모함, 호위함 ----------------
-let mother = null, hounds = [];
+let mother = null, hounds = [], hive = null;
 function buildWorld() {
-  mother = instance('hesperia'); scene.add(mother); setThrottle(mother, 1.4);
-  hounds = HOUNDS.map(h => { const o = instance('hound'); o.position.set(h.x, h.y, h.z); scene.add(o); setThrottle(o, 1.2); return o; });
+  mother = instance('hesperia', false); scene.add(mother); setThrottle(mother, 1.4);
+  hive = instance('hive', true); hive.position.fromArray(VS.hive.p); hive.rotation.y = Math.PI; hive.visible = false; scene.add(hive); setThrottle(hive, 0.6);
+  hounds = HOUNDS.map(h => { const o = instance('hound', false); o.position.set(h.x, h.y, h.z); scene.add(o); setThrottle(o, 1.2); return o; });
 }
 
 // ---------------- 상태 ----------------
@@ -386,6 +419,13 @@ let net = { ws: null, offset: null, connected: false };
 const stick = { x: 0, y: 0 };
 const keys = {};
 let firing = false, wantSpecial = false, joined = false, roomCode = 'main', camShake = 0;
+let mode = 'coop';   // coop 협동 | vs 대전
+const teamOf = ship => SHIPS[ship]?.fac === 'leg' ? 1 : 0;
+const myTeam = () => teamOf(me.shipKey);
+const hostile = ship => mode === 'vs' && teamOf(ship) !== myTeam();
+// 내 기지 위치(대전 레기온은 하이브)
+const homePos = () => mode === 'vs' && myTeam() === 1 ? V(...VS.hive.p) : V(0, 0, 0);
+const homeDist = p => mode === 'vs' && myTeam() === 1 ? p.distanceTo(V(...VS.hive.p)) - VS.hive.r : capsuleDist(p);
 let assist = localStorage.getItem('lf_assist') !== '0';     // 수평 유지 비행 보조
 let view = +(localStorage.getItem('lf_view') || 0);           // 0 근접 추격, 1 원거리, 2 조종석
 const VIEW_NAMES = ['근접 추격 시점', '원거리 시점', '조종석 시점'];
@@ -458,7 +498,7 @@ if (TOUCH) {
 function connect(name, ship, room) {
   const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
   net.ws = ws;
-  ws.onopen = () => { net.connected = true; ws.send(JSON.stringify({ t: 'join', name, ship, room })); };
+  ws.onopen = () => { net.connected = true; ws.send(JSON.stringify({ t: 'join', name, ship, room, mode })); };
   ws.onclose = () => { net.connected = false; if (joined) feed('서버 연결이 끊겼어요. 새로고침해 주세요', 'r'); else { lobMsg('서버에 연결하지 못했어요. 잠시 뒤 다시 시도해 주세요'); $('go').disabled = false; $('go').textContent = '출격'; } };
   ws.onmessage = ev => {
     const m = JSON.parse(ev.data);
@@ -471,18 +511,27 @@ function connect(name, ship, room) {
 function send(o) { if (net.ws && net.ws.readyState === 1) net.ws.send(JSON.stringify(o)); }
 
 function onWelcome(m) {
-  me.id = m.id; roomCode = m.room; joined = true;
-  me.pos.fromArray(m.spawn); me.quat.identity(); me.yaw = 0; me.pitch = 0; me.speed = me.ship.cruise * 0.6;
+  me.id = m.id; roomCode = m.room; joined = true; mode = m.mode || 'coop';
+  placeAt(m.spawn);
+  hive.visible = mode === 'vs';
+  $('vsBox').hidden = mode !== 'vs'; $('coopBox').hidden = mode === 'vs';
+  if (mode === 'vs') $('teamV').textContent = myTeam() ? '레기온 팀' : '휴먼 팀';
   $('lobby').hidden = true; $('hud').hidden = false; $('touch').hidden = !TOUCH;
   $('lockHint').hidden = TOUCH;
   $('specLbl').textContent = SPEC_LABEL[me.ship.special];
   $('tMsl').textContent = SPEC_SHORT[me.ship.special];
-  feed(`방 "${roomCode}"에 합류했어요 · V 시점 · L 비행 보조 · H 모함으로 선회`, 'b');
+  feed(mode === 'vs' ? `대전 방 "${roomCode}" · ${myTeam() ? '레기온' : '휴먼'} 팀 · 상대 기지를 부수거나 ${VS.kills}킬 먼저!` : `방 "${roomCode}"에 합류했어요 · V 시점 · L 비행 보조 · H 모함으로 선회`, 'b');
   applyView(); jumpIn(me.pos, 0x60b0ff, me.ship.len);
   if (!TOUCH) canvas.requestPointerLock?.();
 }
-const SPEC_LABEL = { missile: '유도 미사일', torpedo: '대함 어뢰', repair: '수리 펄스', salvo: '다연장 미사일' };
-const SPEC_SHORT = { missile: '미사일', torpedo: '어뢰', repair: '수리', salvo: '미사일' };
+// 재출격 자리 + 방향: 대전의 휴먼은 하이브 쪽(+Z)을 보고 시작
+function placeAt(p) {
+  me.pos.fromArray(p); me.yaw = mode === 'vs' && myTeam() === 0 ? Math.PI : 0; me.pitch = 0; me.bank = 0;
+  me.quat.setFromEuler(new THREE.Euler(0, me.yaw, 0, 'YXZ')); me.speed = me.ship.cruise * 0.6; me.vel.set(0, 0, 0); camPos.set(0, 0, 0);
+}
+const SPEC_LABEL = { missile: '유도 미사일', torpedo: '대함 어뢰', repair: '수리 펄스', supply: '보급 펄스', salvo: '다연장 미사일', rail: '레일건', mine: '기뢰', cloak: '은신' };
+const SPEC_SHORT = { missile: '미사일', torpedo: '어뢰', repair: '수리', supply: '보급', salvo: '미사일', rail: '레일건', mine: '기뢰', cloak: '은신' };
+const COOLDOWN_SPEC = s => ['repair', 'supply', 'rail', 'cloak'].includes(s);
 
 // 스냅샷 보간 버퍼
 const INTERP = 110; // ms
@@ -493,7 +542,7 @@ function onSnap(m) {
   net.offset = net.offset == null ? off : Math.max(off, net.offset + (off - net.offset) * 0.02);
   const seenP = new Set(), seenE = new Set();
   for (const a of m.P) {
-    const [id, x, y, z, qx, qy, qz, qw, hp, alive, boost] = a;
+    const [id, x, y, z, qx, qy, qz, qw, hp, alive, boost, cloak] = a;
     if (id === me.id) {
       if (me.alive && !alive) onMyDeath();
       me.hp = hp; me.alive = !!alive; continue;
@@ -503,12 +552,29 @@ function onSnap(m) {
     if (!p) {
       const r = roster.find(r => r[0] === id); const ship = r ? r[2] : 'kestrel';
       p = { obj: instance(ship), hist: [], ship }; scene.add(p.obj); players.set(id, p);
-      jumpIn(V(x, y, z), 0x60b0ff, SHIPS[ship].len);
+      jumpIn(V(x, y, z), hostile(ship) ? 0xff3018 : 0x60b0ff, SHIPS[ship].len);
     }
+    p.cloak = !!cloak;
     p.hist.push({ T: m.T, p: V(x, y, z), q: new THREE.Quaternion(qx, qy, qz, qw), alive, boost, hp });
     if (p.hist.length > 12) p.hist.shift();
+    // 대전: 상대 팀 플레이어는 표적 목록에도 넣는다 (id는 음수)
+    if (hostile(p.ship)) {
+      const S = SHIPS[p.ship];
+      let e = enemies.get(-id);
+      if (!e) { e = { id: -id, pvp: true, type: p.ship, obj: p.obj, hist: p.hist, r: S.hitR }; enemies.set(-id, e); }
+      e.hp = hp / S.hp * 100; e.cloak = p.cloak; e.name = `${pname(id)} · ${S.short}`;
+      seenE.add(-id);
+    }
   }
   for (const [id, p] of players) if (!seenP.has(id)) { scene.remove(p.obj); players.delete(id); }
+  // 대전: 상대 기지
+  if (m.md === 'vs') {
+    const bid = myTeam() ? -100001 : -100002;
+    let b = enemies.get(bid);
+    if (!b) { b = myTeam() ? { id: bid, base: true, cap: true, type: 'base', obj: mother, hist: [], r: MOTHER.radius, name: '헤스페리아' } : { id: bid, base: true, type: 'base', obj: hive, hist: [], r: VS.hive.r, name: '레기온 하이브' }; enemies.set(bid, b); }
+    b.hp = (myTeam() ? m.m / MOTHER.hp : m.lb / VS.hive.hp) * 100;
+    seenE.add(bid);
+  }
   for (const a of m.E) {
     const [id, ti, x, y, z, fx, fy, fz, hpPct, latch] = a;
     seenE.add(id);
@@ -524,10 +590,10 @@ function onSnap(m) {
     e.hist.push({ T: m.T, p: V(x, y, z), f: V(fx, fy, fz) });
     if (e.hist.length > 12) e.hist.shift();
   }
-  for (const [id, e] of enemies) if (!seenE.has(id)) { scene.remove(e.obj); enemies.delete(id); if (me.target === e) me.target = null; }
+  for (const [id, e] of enemies) if (!seenE.has(id)) { if (!e.pvp && !e.base) scene.remove(e.obj); enemies.delete(id); if (me.target === e) me.target = null; }
   for (const ev of m.ev) onEvent(ev);
   // 섹터 클리어 → 함대 도약
-  if (m.ph === 'clear' && m.tm <= 3 && jumpedSector !== m.sec) { jumpedSector = m.sec; fleetJump(); }
+  if (m.md !== 'vs' && m.ph === 'clear' && m.tm <= 3 && jumpedSector !== m.sec) { jumpedSector = m.sec; fleetJump(); }
   lastPhase = m.ph;
   updateWorldHud(m);
 }
@@ -561,13 +627,41 @@ function onEvent(ev) {
       const d = FWD.clone().applyQuaternion(p.obj.quaternion);
       shoot('ally', o, d.multiplyScalar(BULLET_SPEED), 1.1, 14, S.turret ? 1.8 : 1);
     }
+  } else if (k === 'pk') {
+    const vn = pname(ev[2]), kn = pname(ev[1]);
+    if (ev[1] === me.id) { feed(`${vn} 격추 <span class="y">+킬</span>`); hitMarker(); }
+    else if (ev[2] === me.id) feed(`${kn}에게 격추됐어요`, 'r');
+    else feed(`${kn} → ${vn} 격추`, 'm');
+  } else if (k === 'win') {
+    sound('tone', 1);
+  } else if (k === 'bf') {
+    const from = ev[1] === 0 ? V((Math.random() - .5) * 60, 40, (Math.random() - .5) * 500) : V(...VS.hive.p).add(V((Math.random() - .5) * 200, 60, (Math.random() - .5) * 200));
+    const to = V(ev[2], ev[3], ev[4]), v = to.clone().sub(from), d = v.length();
+    shoot('flak', from, v.normalize().multiplyScalar(1500), d / 1500, 14, 1.2);
+    setTimeout(() => puff(to, 9, 0xffd8a0, 0.4), d / 1.5);
+  } else if (k === 'ck') {
+    if (ev[1] === me.id) return;
+    const p = players.get(ev[1]); if (p && !hostile(p.ship)) feed(`${pname(ev[1])} 은신`, 'b');
+  } else if (k === 'rl') {
+    const p = players.get(ev[1]); if (!p || !p.obj.visible) return;
+    const S = SHIPS[p.ship], f = FWD.clone().applyQuaternion(p.obj.quaternion);
+    railBeam(p.obj.position.clone().addScaledVector(f, S.len * 0.5), f, S.special === 'rail' && S.len > 600 ? 9 : 5);
+  } else if (k === 'mn') {
+    const p = players.get(ev[1]); if (!p || hostile(p.ship)) return;
+    const f = FWD.clone().applyQuaternion(p.obj.quaternion);
+    dropMine(p.obj.position.clone().addScaledVector(f, -SHIPS[p.ship].len * 0.6), false);
   } else if (k === 'ms') {
     const p = players.get(ev[1]); if (!p) return;
     launchMissile(p.obj.position, FWD.clone().applyQuaternion(p.obj.quaternion), ev[2], false, ev[3] ? 'torp' : 'msl');
   } else if (k === 'heal') {
-    const pos = ev[1] === me.id ? me.pos : players.get(ev[1])?.obj.position;
-    if (pos) healPulse(pos);
-    if (ev[1] !== me.id && pos && pos.distanceTo(me.pos) < 450) feed(`${pname(ev[1])}의 수리 펄스 +35`, 'b');
+    const src = ev[1] === me.id ? null : players.get(ev[1]);
+    const pos = src ? src.obj.position : me.pos, r = ev[2] || 450, amt = ev[3] || 35;
+    if (src && hostile(src.ship)) return;
+    healPulse(pos, r);
+    if (pos.distanceTo(me.pos) < r && me.alive) {
+      if (ev[4] && me.ship.ammo) me.ammo = me.ship.ammo;
+      if (src) feed(`${pname(ev[1])}의 ${ev[4] ? '보급' : '수리'} 펄스 +${amt}${ev[4] && me.ship.ammo ? ' · 탄약 보급' : ''}`, 'b');
+    }
   } else if (k === 'h') {
     if (ev[1] === me.id) {
       $('vign').style.opacity = Math.min(1, ev[2] / 25); setTimeout(() => $('vign').style.opacity = 0, 160);
@@ -576,7 +670,7 @@ function onEvent(ev) {
     }
   } else if (k === 'r') {
     if (ev[1] === me.id) {
-      me.pos.set(ev[2], ev[3], ev[4]); me.quat.identity(); me.yaw = 0; me.pitch = 0; me.speed = me.ship.cruise * 0.6; me.vel.set(0, 0, 0);
+      placeAt([ev[2], ev[3], ev[4]]); me.cloakT = 0;
       me.ammo = me.ship.ammo; me.alive = true; me.obj.visible = view !== 2; $('dead').hidden = true; stick.x = stick.y = 0;
       jumpIn(me.pos, 0x60b0ff, me.ship.len);
     }
@@ -609,10 +703,11 @@ function updateRemotes() {
     const s = sampleHist(p.hist, T); if (!s) continue;
     p.obj.position.lerpVectors(s.a.p, s.b.p, s.t);
     p.obj.quaternion.slerpQuaternions(s.a.q, s.b.q, Math.min(1, s.t));
-    p.obj.visible = !!s.b.alive; p.hp = s.b.hp;
+    p.obj.visible = !!s.b.alive && !(p.cloak && hostile(p.ship) && !seesCloaked(p.obj.position)); p.hp = s.b.hp;
     setThrottle(p.obj, s.b.boost ? 1.8 : 1);
   }
   for (const e of enemies.values()) {
+    if (e.pvp || e.base) continue;
     const s = sampleHist(e.hist, T); if (!s) continue;
     e.obj.position.lerpVectors(s.a.p, s.b.p, s.t);
     const f = V().lerpVectors(s.a.f, s.b.f, Math.min(1, s.t)).normalize();
@@ -635,7 +730,7 @@ function fly(dt) {
   // H: 모함 쪽으로 자동 선회
   const homing = keys.KeyH;
   if (homing) {
-    const to = V(0, 0, 0).sub(me.pos).normalize().applyQuaternion(me.quat.clone().invert());
+    const to = homePos().sub(me.pos).normalize().applyQuaternion(me.quat.clone().invert());
     sx = Math.max(-1, Math.min(1, to.x * 3)); sy = Math.max(-1, Math.min(1, -to.y * 3));
     if (to.z > 0) sx = sx >= 0 ? 1 : -1; // 뒤에 있으면 크게 선회
   }
@@ -667,16 +762,18 @@ function fly(dt) {
   const clear = MOTHER.radius + S.hitR + 2;
   if (d < clear) { me.pos.copy(axis).addScaledVector(off.normalize(), clear); me.speed *= 0.9; }
   for (const h of hounds) { if (!h.visible) continue; const o = me.pos.clone().sub(h.position); const c = 35 + S.hitR; if (o.length() < c) me.pos.copy(h.position).addScaledVector(o.normalize(), c); }
+  if (hive.visible) { const o = me.pos.clone().sub(hive.position); const c = VS.hive.r + S.hitR; if (o.length() < c) { me.pos.copy(hive.position).addScaledVector(o.normalize(), c); me.speed *= 0.9; } }
   // 전투 구역
-  const out = me.pos.length() > 5200;
+  const ctr = mode === 'vs' ? V(...VS.center) : V(0, 0, 0), lim = mode === 'vs' ? VS.radius : 5200;
+  const out = me.pos.distanceTo(ctr) > lim;
   $('warn').hidden = !out;
   if (out) {
-    const back = me.pos.clone().negate().normalize();
+    const back = ctr.sub(me.pos).normalize();
     if (assist) { me.yaw += Math.sign(Math.atan2(-back.x, -back.z) - me.yaw) * dt * 0.5; }
     else { const cur = FWD.clone().applyQuaternion(me.quat); _q.setFromUnitVectors(cur, cur.clone().lerp(back, dt * 0.8).normalize()); me.quat.premultiply(_q); }
   }
   // 모함 근처 재보급
-  if (d < 260 + S.hitR && me.ammo < S.ammo) { me.rearm = (me.rearm || 0) + dt; if (me.rearm > (S.special === 'salvo' ? 0.8 : 2.5)) { me.rearm = 0; me.ammo++; } }
+  if (homeDist(me.pos) < 260 + S.hitR && me.ammo < S.ammo) { me.rearm = (me.rearm || 0) + dt; if (me.rearm > (S.special === 'salvo' ? 0.8 : 2.5)) { me.rearm = 0; me.ammo++; } }
 
   me.obj.position.copy(me.pos);
   me.obj.quaternion.copy(me.quat).multiply(_q.setFromAxisAngle(V(0, 0, 1), me.bank));
@@ -712,7 +809,12 @@ function fly(dt) {
     me.shotsThisTick++; sound('gun', S.turret ? 0.5 : 0.8);
   }
   // 특수 무기
-  me.specCd -= dt;
+  me.specCd -= dt; me.cloakT = Math.max(0, (me.cloakT || 0) - dt);
+  if (me.railT > 0) {
+    me.railT -= dt;
+    puff(me.pos.clone().addScaledVector(fwd, S.len * 0.5), S.len * 0.08 * (1.2 - me.railT), 0x60b0ff, 0.15);
+    if (me.railT <= 0) fireRail(fwd);
+  }
   if (wantSpecial) { wantSpecial = false; useSpecial(fwd); }
 }
 const lockTime = () => me.ship.special === 'torpedo' ? 0.4 : 0.8;
@@ -726,22 +828,39 @@ function useSpecial(fwd) {
   const S = me.ship;
   if (me.specCd > 0) return;
   const from = me.pos.clone().addScaledVector(V(0, -1, 0).applyQuaternion(me.quat), S.len * 0.12);
-  if (S.special === 'repair') {
-    send({ t: 'heal' }); me.specCd = 10; toast('수리 펄스 · 450m 안 아군 장갑 +35 (재사용 10초)');
+  if (S.special === 'repair' || S.special === 'supply') {
+    const H = S.heal;
+    send({ t: 'heal' }); me.specCd = H.cd; toast(`${SPEC_LABEL[S.special]} · ${H.r}m 안 아군 장갑 +${H.amt}${H.rearm ? ' · 탄약 보급' : ''} (재사용 ${H.cd}초)`);
+    if (H.rearm) me.ammo = S.ammo;
+    return;
+  }
+  if (S.special === 'cloak') {
+    send({ t: 'cloak' }); me.specCd = S.cd; me.cloakT = S.dur; sound('lock');
+    toast(`은신 ${S.dur}초 · 적 기지와 AI가 나를 놓쳐요`);
+    return;
+  }
+  if (S.special === 'rail') {
+    me.specCd = S.cd; me.railT = 1.0; sound('tone', 0.6); toast('레일건 충전 중…');
+    return;
+  }
+  if (S.special === 'mine') {
+    if (me.ammo <= 0) return feed('기뢰 없음 · 기지 근처에서 재보급', 'r');
+    me.ammo--; me.specCd = 0.5; me.dropMine = true;
+    dropMine(me.pos.clone().addScaledVector(fwd, -S.len * 0.6), true);
     return;
   }
   if (S.special === 'salvo') {
     if (me.ammo <= 0) return feed('미사일 없음 · 모함 근처에서 재보급', 'r');
     const cands = [...enemies.values()].filter(e => e.obj.visible && visibleEnemy(e) && e.obj.position.distanceTo(me.pos) < 2500 && e.obj.position.clone().sub(me.pos).normalize().dot(fwd) > 0.6)
-      .sort((a, b) => a.obj.position.distanceTo(me.pos) - b.obj.position.distanceTo(me.pos)).slice(0, Math.min(4, me.ammo));
+      .sort((a, b) => a.obj.position.distanceTo(me.pos) - b.obj.position.distanceTo(me.pos)).slice(0, Math.min(S.salvoN || 4, me.ammo));
     if (!cands.length) return feed('전방에 표적이 없어요', 'm');
-    cands.forEach((e, i) => { const o = from.clone().add(V((i - 1.5) * 8, 6, 0).applyQuaternion(me.quat)); launchMissile(o, fwd.clone().add(V(0, 0.3, 0).applyQuaternion(me.quat)).normalize(), e.id, true); me.msFired.push(e.id); });
+    cands.forEach((e, i) => { const o = from.clone().add(V((i - cands.length / 2) * Math.max(8, S.len * 0.03), S.len * 0.05, 0).applyQuaternion(me.quat)); launchMissile(o, fwd.clone().add(V(0, 0.3, 0).applyQuaternion(me.quat)).normalize(), e.id, true); me.msFired.push(e.id); });
     me.ammo -= cands.length; me.specCd = 4;
     return;
   }
   // missile / torpedo
   const best = me.target;
-  if (me.ammo <= 0) return feed(`${SPEC_LABEL[S.special]} 없음 · 모함 근처에서 재보급`, 'r');
+  if (me.ammo <= 0) return feed(`${SPEC_LABEL[S.special]} 없음 · 기지 근처에서 재보급`, 'r');
   if (!best || me.lockT < lockTime()) return feed('표적을 조준선 안에 잠시 두면 잠겨요', 'm');
   me.ammo--; me.specCd = S.special === 'torpedo' ? 1.5 : 0.5; me.msFired.push(best.id);
   launchMissile(from, fwd, best.id, true, S.special === 'torpedo' ? 'torp' : 'msl');
@@ -750,11 +869,62 @@ function hitEnemy(e, d) { send({ t: 'hit', id: e.id, d }); hitMarker(); }
 let hmT = 0;
 function hitMarker() { $('hitmark').classList.add('on'); clearTimeout(hmT); hmT = setTimeout(() => $('hitmark').classList.remove('on'), 60); }
 // 추적자는 450m 안이거나, 아군 아울 1,500m 안에 있을 때만 보임
-function visibleEnemy(e) {
-  if (e.type !== 'stalker') return true;
-  if (e.obj.position.distanceTo(me.pos) < (me.shipKey === 'owl' ? 1500 : 450)) return true;
-  for (const p of players.values()) if (p.ship === 'owl' && p.obj.visible && p.obj.position.distanceTo(e.obj.position) < 1500) return true;
+function seesCloaked(pos, near = 250) {
+  if (pos.distanceTo(me.pos) < (me.ship.detect ? 1500 : near)) return true;
+  for (const p of players.values()) if (SHIPS[p.ship].detect && !hostile(p.ship) && p.obj.visible && p.obj.position.distanceTo(pos) < 1500) return true;
   return false;
+}
+function visibleEnemy(e) {
+  if (e.pvp) return !e.cloak || seesCloaked(e.obj.position);
+  if (e.type !== 'stalker') return true;
+  return seesCloaked(e.obj.position, 450);
+}
+// 레일건: 충전 뒤 일직선 관통탄
+const beamGeo = new THREE.CylinderGeometry(1, 1, 1, 10, 1, true).rotateX(Math.PI / 2).translate(0, 0, -0.5);
+const beams = [];
+function railBeam(from, dir, w) {
+  const m = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(1.2, 2.4, 5), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+  m.position.copy(from); m.lookAt(from.clone().sub(dir)); m.scale.set(w, w, 6000); scene.add(m); beams.push({ m, t: 0, w });
+  puff(from, w * 12, 0x80c0ff, 0.4); sound('boom', Math.max(0.2, 1 - camera.position.distanceTo(from) / 4000), 40);
+}
+function fireRail(fwd) {
+  const S = me.ship, from = me.pos.clone().addScaledVector(fwd, S.len * 0.5), to = from.clone().addScaledVector(fwd, 6000);
+  railBeam(from, fwd, S.len > 600 ? 9 : 5); me.railShot = true; camShake = Math.min(2, camShake + 1.2);
+  let n = 0;
+  for (const e of enemies.values()) {
+    if (!e.obj.visible) continue;
+    let hit;
+    if (e.cap) { hit = false; for (let k = 0; k <= 60 && !hit; k++) hit = capsuleDist(from.clone().lerp(to, k / 60)) < 15; }
+    else hit = segDist(from, to, e.obj.position) < eR(e) + 12;
+    if (hit) { hitEnemy(e, S.railDmg); puff(e.obj.position, Math.max(20, eR(e)), 0x9fd0ff, 0.6); n++; }
+  }
+  feed(n ? `레일건 명중 ${n}` : '레일건 빗나감', n ? 'y' : 'm');
+}
+function tickBeams(dt) {
+  for (let i = beams.length - 1; i >= 0; i--) {
+    const B = beams[i]; B.t += dt; const k = 1 - B.t / 0.7;
+    B.m.material.opacity = Math.max(0, k); B.m.scale.x = B.m.scale.y = B.w * (0.4 + k);
+    if (B.t > 0.7) { scene.remove(B.m); B.m.material.dispose(); beams.splice(i, 1); }
+  }
+}
+// 기뢰: 내 기뢰만 명중 판정
+const mineGeo = new THREE.IcosahedronGeometry(3, 0), mineMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.4, 0.15) });
+const mines = [];
+function dropMine(p, mine) {
+  const m = new THREE.Mesh(mineGeo, mineMat); m.position.copy(p); scene.add(m);
+  mines.push({ m, life: 45, mine }); puff(p, 8, 0xff6030, 0.4);
+}
+function tickMines(dt) {
+  for (let i = mines.length - 1; i >= 0; i--) {
+    const M = mines[i]; M.life -= dt; M.m.rotation.y += dt * 2; M.m.scale.setScalar(1 + 0.25 * Math.sin(M.life * 6));
+    let boom = false;
+    if (M.mine) for (const e of enemies.values()) {
+      if (e.type === 'torp' || !e.obj.visible) continue;
+      if (eSurf(e, M.m.position) < 35) { hitEnemy(e, 160); boom = true; break; }
+    }
+    if (boom) explode(M.m.position, 22);
+    if (boom || M.life <= 0) { scene.remove(M.m); mines.splice(i, 1); }
+  }
 }
 
 // ---------------- 카메라 / 조종석 ----------------
@@ -812,7 +982,7 @@ function buildCockpit() {
   const g = new THREE.Group(), bridge = me.ship.turret;
   const frame = new THREE.MeshStandardMaterial({ color: 0x1c1e22, roughness: .6, metalness: .6 });
   const panel = new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: .8, metalness: .3 });
-  const hullM = new THREE.MeshStandardMaterial({ color: { kestrel: 0xbdb9b0, sparrow: 0x7d8a96, moth: 0x8e8870, owl: 0xa8a8a4, hound: 0x86847c }[me.shipKey], roughness: .7, metalness: .2 });
+  const hullM = new THREE.MeshStandardMaterial({ color: ({ kestrel: 0xbdb9b0, sparrow: 0x7d8a96, moth: 0x8e8870, owl: 0xa8a8a4, hound: 0x86847c }[me.shipKey] ?? (me.ship.fac === 'leg' ? 0x2a2a30 : 0x86847c)), roughness: .7, metalness: .2 });
   const box = (w, h, d, x, y, z, m, rx = 0, ry = 0, rz = 0) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); g.add(o); return o; };
   if (!bridge) {
     // 계기판 + 캐노피 프레임 (시야 아래쪽 약 25%)
@@ -862,12 +1032,12 @@ function updateCockpit(dt) {
   bar(82, '추력', me.throttle, '#7fd6ff');
   bar(108, '부스트', me.boost, '#ffd23f');
   bar(134, '과열', me.heat / 100, '#ff9a3a');
-  g.fillStyle = '#e8fff4'; g.font = '700 22px sans-serif'; g.fillText(`${me.speed | 0} m/s`, 12, 172); g.font = '14px sans-serif'; g.fillText(`${SPEC_SHORT[me.ship.special]} ${me.ship.special === 'repair' ? (me.specCd > 0 ? Math.ceil(me.specCd) + '초' : '준비') : me.ammo}`, 150, 172);
+  g.fillStyle = '#e8fff4'; g.font = '700 22px sans-serif'; g.fillText(`${me.speed | 0} m/s`, 12, 172); g.font = '14px sans-serif'; g.fillText(`${SPEC_SHORT[me.ship.special]} ${COOLDOWN_SPEC(me.ship.special) ? (me.specCd > 0 ? Math.ceil(me.specCd) + '초' : '준비') : me.ammo}`, 150, 172);
   C.t.needsUpdate = true;
   g = bg(R, '표적');
   const t = me.target;
   if (t) {
-    g.fillStyle = '#ffb0a0'; g.font = '700 18px sans-serif'; g.fillText(ENEMIES[t.type].name, 12, 58);
+    g.fillStyle = '#ffb0a0'; g.font = '700 18px sans-serif'; g.fillText(eName(t), 12, 58);
     g.font = '15px sans-serif'; g.fillText(`${t.obj.position.distanceTo(me.pos) | 0} m`, 12, 84);
     g.fillStyle = '#123'; g.fillRect(12, 100, 230, 14); g.fillStyle = '#ff4b3a'; g.fillRect(12, 100, 230 * t.hp / 100, 14);
     g.fillStyle = me.lockT >= lockTime() ? '#ffd23f' : '#5fe0a8'; g.fillText(me.lockT >= lockTime() ? '● 잠김' : '잠그는 중…', 12, 146);
@@ -932,19 +1102,20 @@ function updateJump(dt) {
 }
 // 개별 함선 도약 진입: 섬광 + 진행 방향 줄무늬
 function jumpIn(p, color, size) {
+  size = Math.min(size, 260);
   if (p.distanceTo(camera.position) > 7000) return;
   puff(p, size * 3, color, 0.5); puff(p, size * 1.2, 0xffffff, 0.25);
   for (let i = 0; i < 6; i++) { const d = V(Math.random() - .5, Math.random() - .5, Math.random() - .5).normalize(); puff(p.clone().addScaledVector(d, size * 0.5), size, color, 0.7, d.multiplyScalar(size * 2)); }
 }
 // 수리 펄스: 커지는 초록 구
 const pulses = [];
-function healPulse(p) {
+function healPulse(p, r = 450) {
   const m = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 1.6, 0.8), transparent: true, opacity: 0.35, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-  m.position.copy(p); scene.add(m); pulses.push({ m, t: 0 });
+  m.position.copy(p); scene.add(m); pulses.push({ m, t: 0, r });
 }
 function tickPulses(dt) {
   for (let i = pulses.length - 1; i >= 0; i--) {
-    const P = pulses[i]; P.t += dt; P.m.scale.setScalar(20 + P.t * 600); P.m.material.opacity = 0.35 * (1 - P.t / 0.8);
+    const P = pulses[i]; P.t += dt; P.m.scale.setScalar(20 + P.t * P.r * 1.3); P.m.material.opacity = 0.35 * (1 - P.t / 0.8);
     if (P.t > 0.8) { scene.remove(P.m); pulses.splice(i, 1); }
   }
 }
@@ -1008,27 +1179,28 @@ function drawHud(dt) {
     if (!e.obj.visible || !visibleEnemy(e)) continue;
     const d = e.obj.position.distanceTo(me.pos);
     const s = toScreen(e.obj.position);
-    if (!s.on) { if (e.type === 'relay' || (e.type === 'crusher' && e.latch) || e.type === 'torp') edgeArrow(e.obj.position, 'red'); continue; }
-    const r = ENEMIES[e.type].r;
+    if (!s.on) { if (e.type === 'relay' || e.base || (e.type === 'crusher' && e.latch) || e.type === 'torp') edgeArrow(e.obj.position, 'red'); continue; }
+    const r = eR(e);
     const px = Math.max(14, Math.min(220, r * 2 / d * H * 1.1 + 8));
     const sel = me.target === e;
     const locked = sel && me.lockT >= lockTime();
-    const named = sel || e.type === 'relay' || e.type === 'torp' || (e.type === 'crusher' && e.latch);
-    const label = named ? `<span>${ENEMIES[e.type].name} · ${d | 0}m</span>` : '';
-    const showBar = sel || e.hp < 100 || e.type === 'relay' || e.type === 'crusher' || e.type === 'lancer';
+    const named = sel || e.pvp || e.base || e.type === 'relay' || e.type === 'torp' || (e.type === 'crusher' && e.latch);
+    const label = named ? `<span>${eName(e)} · ${d | 0}m</span>` : '';
+    const showBar = sel || e.pvp || e.base || e.hp < 100 || e.type === 'relay' || e.type === 'crusher' || e.type === 'lancer';
     mark('mk' + (sel ? ' sel big' : '') + (locked ? ' lock' : ''), s.x, s.y, px, px, label + (showBar ? hpbar(e.hp / 100) : ''));
     if (sel && !me.ship.turret) { const lp = toScreen(leadPoint(e, me.pos)); if (lp.on) mark('lead', lp.x, lp.y); }
   }
   // 아군: 이름 + 체력 게이지
   for (const [id, p] of players) {
-    if (!p.obj.visible) continue;
+    if (!p.obj.visible || hostile(p.ship)) continue;
     const s = toScreen(p.obj.position);
     if (s.on) mark('al', s.x, s.y - 18 - Math.min(60, SHIPS[p.ship].len * 900 / Math.max(50, p.obj.position.distanceTo(camera.position))), 0, 0, `${pname(id)}${hpbar((p.hp ?? SHIPS[p.ship].hp) / SHIPS[p.ship].hp, 'ally')}`);
   }
-  const ms = toScreen(V(0, 70, 0));
-  const mk = net.lastM ? net.lastM / MOTHER.hp : 1;
-  if (ms.on) mark('al', ms.x, ms.y - 30, 0, 0, `헤스페리아 · ${me.pos.length() | 0}m${hpbar(mk, 'ally wide')}`);
-  else edgeArrow(V(0, 0, 0), '');
+  const home = homePos(), legHome = mode === 'vs' && myTeam() === 1;
+  const ms = toScreen(home.clone().add(V(0, legHome ? VS.hive.r * 0.6 : 70, 0)));
+  const mk = legHome ? (net.lastLB ?? VS.hive.hp) / VS.hive.hp : net.lastM ? net.lastM / MOTHER.hp : 1;
+  if (ms.on) mark('al', ms.x, ms.y - 30, 0, 0, `${legHome ? '레기온 하이브' : '헤스페리아'} · ${me.pos.distanceTo(home) | 0}m${hpbar(mk, 'ally wide')}`);
+  else edgeArrow(home, '');
   // 피격 방향 호 + 다가오는 레이저 경고
   const cx = innerWidth / 2, cy = innerHeight / 2, R = Math.min(innerWidth, innerHeight) * 0.2;
   for (let i = arcs.length - 1; i >= 0; i--) {
@@ -1053,18 +1225,22 @@ function drawHud(dt) {
   $('hpBar').style.background = hk < 0.3 ? 'var(--red)' : 'var(--green)';
   $('heatV').textContent = me.overheat > 0 ? '과열!' : `과열 ${me.heat | 0}%`; $('heatBar').style.width = Math.min(100, me.heat) + '%';
   const S = me.ship;
-  if (S.special === 'repair') { $('mslV').innerHTML = me.specCd > 0 ? `${Math.ceil(me.specCd)}<small>초</small>` : '준비'; $('lockV').textContent = '우클릭/F 사용'; }
+  if (COOLDOWN_SPEC(S.special)) {
+    $('mslV').innerHTML = me.cloakT > 0 ? `${Math.ceil(me.cloakT)}<small>초 은신</small>` : me.railT > 0 ? '충전' : me.specCd > 0 ? `${Math.ceil(me.specCd)}<small>초</small>` : '준비';
+    $('lockV').textContent = me.cloakT > 0 ? '● 은신 중' : '우클릭/F 사용';
+  }
   else {
     $('mslV').innerHTML = `${me.ammo} <small>/ ${S.ammo}</small>`;
-    $('lockV').textContent = S.special === 'salvo' ? '자동 조준 · 최대 4발' : me.target ? (me.lockT >= lockTime() ? '● 잠김 · 발사 가능' : '잠그는 중…') : '　';
+    $('lockV').textContent = S.special === 'salvo' ? `자동 조준 · 최대 ${S.salvoN}발` : S.special === 'mine' ? '뒤로 투하 · 근접 폭발' : me.target ? (me.lockT >= lockTime() ? '● 잠김 · 발사 가능' : '잠그는 중…') : '　';
   }
   $('spdV').textContent = `${me.speed | 0} m/s`; $('thrBar').style.width = (me.throttle * 100) + '%'; $('bstBar').style.width = (me.boost * 100) + '%';
+  $('hud').classList.toggle('cloaked', me.cloakT > 0);
   $('modeV').textContent = `${VIEW_NAMES[view]} · ${assist ? '수평 유지' : '자유 비행'}`;
   drawRadar(); drawCompass();
 }
 const rc = $('radar').getContext('2d');
 function drawRadar() {
-  const S = 220, c = S / 2, R = 104, range = me.shipKey === 'owl' ? 4500 : 3000;
+  const S = 220, c = S / 2, R = 104, range = me.ship.detect ? 4500 : me.ship.len > 300 ? 4000 : 3000;
   rc.clearRect(0, 0, S, S);
   rc.fillStyle = 'rgba(6,14,20,.62)'; rc.beginPath(); rc.arc(c, c, R, 0, 7); rc.fill();
   rc.strokeStyle = 'rgba(160,200,220,.3)'; rc.lineWidth = 1;
@@ -1078,12 +1254,12 @@ function drawRadar() {
     rc.fillStyle = col; rc.beginPath(); rc.arc(c + x, c + y, sz, 0, 7); rc.fill();
     if (Math.abs(v.y) > 150) { rc.strokeStyle = col; rc.beginPath(); rc.moveTo(c + x, c + y); rc.lineTo(c + x, c + y + (v.y > 0 ? -7 : 7)); rc.stroke(); }
   };
-  dot(V(0, 0, 0), '#7fd6ff', 6);
+  dot(homePos(), '#7fd6ff', 6);
   hounds.forEach(h => { if (h.visible) dot(h.position, '#7fd6ff', 4); });
-  for (const p of players.values()) if (p.obj.visible) dot(p.obj.position, '#bfe9ff', 3);
+  for (const p of players.values()) if (p.obj.visible && !hostile(p.ship)) dot(p.obj.position, '#bfe9ff', 3);
   for (const e of enemies.values()) {
     if (!visibleEnemy(e)) continue;
-    dot(e.obj.position, e.type === 'torp' ? '#ffb000' : '#ff4b3a', e.type === 'relay' ? 7 : e.type === 'crusher' ? 4.5 : 3);
+    dot(e.obj.position, e.type === 'torp' ? '#ffb000' : '#ff4b3a', e.type === 'relay' || e.base ? 7 : e.type === 'crusher' ? 4.5 : 3);
   }
   rc.fillStyle = '#ffd23f'; rc.beginPath(); rc.moveTo(c, c - 7); rc.lineTo(c - 5, c + 5); rc.lineTo(c + 5, c + 5); rc.fill();
   rc.fillStyle = 'rgba(160,200,220,.7)'; rc.font = '11px sans-serif'; rc.textAlign = 'center'; rc.fillText('전방', c, c - R + 14);
@@ -1105,13 +1281,21 @@ function drawCompass() {
   }
   const mark2 = (p, col) => { const v = p.clone().sub(me.pos); const x = at(Math.atan2(v.x, -v.z)); const cl = Math.max(4, Math.min(W - 4, x)); cc.fillStyle = col; cc.beginPath(); cc.moveTo(cl, 28); cc.lineTo(cl - 5, 33); cc.lineTo(cl + 5, 33); cc.fill(); };
   for (const e of enemies.values()) if (visibleEnemy(e) && e.type !== 'torp') mark2(e.obj.position, 'rgba(255,75,58,.8)');
-  mark2(V(0, 0, 0), '#7fd6ff');
+  mark2(homePos(), '#7fd6ff');
   cc.fillStyle = '#ffd23f'; cc.fillRect(W / 2 - 1, 6, 2, 24);
   const pitchDeg = Math.asin(Math.max(-1, Math.min(1, f.y))) * 180 / Math.PI;
   $('pitchV').textContent = `${pitchDeg >= 0 ? '▲' : '▼'} ${Math.abs(pitchDeg).toFixed(0)}°`;
 }
 function updateWorldHud(m) {
-  net.lastM = m.m;
+  net.lastM = m.m; net.lastLB = m.lb;
+  if (m.md === 'vs') {
+    $('vsH').style.width = (m.m / MOTHER.hp * 100) + '%'; $('vsL').style.width = (m.lb / VS.hive.hp * 100) + '%';
+    $('vsHt').textContent = m.m.toLocaleString(); $('vsLt').textContent = m.lb.toLocaleString();
+    $('secLbl').innerHTML = `대전 · 휴먼 <b class="b">${m.tk[0]}</b> : <b class="r">${m.tk[1]}</b> 레기온 <small>(${VS.kills}킬 승리)</small>`;
+    const mm = `${Math.floor(m.tm / 60)}:${String(m.tm % 60).padStart(2, '0')}`;
+    $('waveLbl').innerHTML = m.ph === 'over' ? `다음 라운드까지 ${m.tm}초` : `남은 시간 ${mm}`;
+    return;
+  }
   $('mHp').textContent = m.m.toLocaleString(); $('mBar').style.width = (m.m / MOTHER.hp * 100) + '%';
   $('mBar').style.background = m.m < MOTHER.hp * 0.3 ? 'var(--red)' : 'var(--blue)';
   m.h.forEach((hp, i) => { $('h' + i).classList.toggle('lost', hp <= 0); $('h' + i + 'b').style.width = (hp / HOUND.hp * 100) + '%'; if (hounds[i]) hounds[i].visible = hp > 0; });
@@ -1135,7 +1319,7 @@ function feed(html, cls = '') {
   setTimeout(() => d.remove(), 6000);
 }
 function renderScore() {
-  const rows = [...roster].sort((a, b) => b[3] - a[3]).map(r => `<tr class="${r[0] === me.id ? 'me' : ''}"><td>${r[1]} <small style="color:var(--mute)">${SHIPS[r[2]]?.short ?? ''}</small></td><td>${r[3].toLocaleString()}</td><td>${r[4]}</td><td>${r[5]}</td></tr>`).join('');
+  const rows = [...roster].sort((a, b) => (mode === 'vs' ? teamOf(a[2]) - teamOf(b[2]) : 0) || b[3] - a[3]).map(r => `<tr class="${r[0] === me.id ? 'me' : ''}"><td>${mode === 'vs' ? `<span class="${teamOf(r[2]) ? 'r' : 'b'}">●</span> ` : ''}${r[1]} <small style="color:var(--mute)">${SHIPS[r[2]]?.short ?? ''}</small></td><td>${r[3].toLocaleString()}</td><td>${r[4]}</td><td>${r[5]}</td></tr>`).join('');
   $('score').innerHTML = `<div class="lbl" style="margin-bottom:8px">방 "${roomCode}" · ${roster.length}명</div><table><tr><th>파일럿</th><th>점수</th><th>격추</th><th>피격</th></tr>${rows}</table>`;
 }
 
@@ -1166,6 +1350,8 @@ function frame(now) {
       sendAcc = 0;
       const msg = { t: 'st', p: me.pos.toArray().map(v => Math.round(v * 10) / 10), q: me.obj.quaternion.toArray().map(v => Math.round(v * 1000) / 1000), v: me.vel.toArray().map(v => Math.round(v)), b: me.boosting ? 1 : 0, sh: me.shotsThisTick };
       if (me.msFired.length) { msg.ms = me.msFired; me.msFired = []; }
+      if (me.railShot) { msg.rl = 1; me.railShot = false; }
+      if (me.dropMine) { msg.mn = 1; me.dropMine = false; }
       send(msg); me.shotsThisTick = 0;
     }
   } else if (mother) {
@@ -1174,7 +1360,7 @@ function frame(now) {
     camera.lookAt(0, 0, -60);
     if (skyMesh) skyMesh.position.copy(camera.position); stars.position.copy(camera.position);
   }
-  tickTracers(dt); tickMissiles(dt); tickSprites(dt); tickFlashes(dt); tickPulses(dt);
+  tickTracers(dt); tickMissiles(dt); tickSprites(dt); tickFlashes(dt); tickPulses(dt); tickBeams(dt); tickMines(dt);
   updateDust(); updateJump(dt);
   if (joined) { drawHud(dt); updateCockpit(dt); updateHum(); }
   composer.render();
@@ -1182,8 +1368,23 @@ function frame(now) {
 
 // ---------------- 시작 ----------------
 function lobMsg(t) { $('lobMsg').textContent = t; }
-$('ships').innerHTML = SHIP_KEYS.map((k, i) => `<label class="ship"><input type="radio" name="ship" value="${k}" ${i === 0 ? 'checked' : ''}><img src="/tex/${k === 'kestrel' || k === 'sparrow' ? k + '_front' : k}.jpg" alt=""><b>${SHIPS[k].short}</b><small>장갑 ${SHIPS[k].hp} · ${SHIPS[k].desc}</small></label>`).join('');
-const savedShip = localStorage.getItem('lf_ship'); if (savedShip && SHIPS[savedShip]) document.querySelector(`input[value=${savedShip}]`).checked = true;
+// 로비: 모드(협동/대전) + 진영 탭 + 기체 카드
+const FAC_NAME = { hum: ['휴먼 함대', '휴먼 팀'], leg: ['레기온 노획 기체', '레기온 팀'] };
+let lobFac = SHIPS[localStorage.getItem('lf_ship')]?.fac || 'hum';
+function lobMode() { return document.querySelector('input[name=mode]:checked')?.value || 'coop'; }
+function renderLobby() {
+  const vs = lobMode() === 'vs';
+  $('facTabs').innerHTML = ['hum', 'leg'].map(f => `<button type="button" class="ftab ${f}${f === lobFac ? ' on' : ''}" data-f="${f}" aria-pressed="${f === lobFac}">${FAC_NAME[f][vs ? 1 : 0]} <small>${SHIP_KEYS.filter(k => SHIPS[k].fac === f).length}</small></button>`).join('');
+  const cur = document.querySelector('input[name=ship]:checked')?.value || localStorage.getItem('lf_ship') || 'kestrel';
+  const keys = SHIP_KEYS.filter(k => SHIPS[k].fac === lobFac);
+  const sel = keys.includes(cur) ? cur : keys[0];
+  $('ships').innerHTML = keys.map(k => `<label class="ship"><input type="radio" name="ship" value="${k}" ${k === sel ? 'checked' : ''}><img src="/tex/${k}.jpg" alt="" loading="lazy"><b>${SHIPS[k].short} <em>${SHIPS[k].len >= 1000 ? (SHIPS[k].len / 1000).toFixed(1) + 'km' : SHIPS[k].len + 'm'}</em></b><small>장갑 ${SHIPS[k].hp.toLocaleString()} · ${SHIPS[k].desc}</small></label>`).join('');
+  $('modeHint').textContent = vs ? `고른 기체의 진영이 팀이 돼요. 상대 기지를 부수거나 ${VS.kills}킬을 먼저 따면 승리 · 같은 방 코드끼리 대전` : '모두 한 팀으로 레기온 AI 웨이브를 막아요. 레기온 기체는 노획해서 아군으로 써요';
+}
+$('facTabs').addEventListener('click', e => { const b = e.target.closest('.ftab'); if (!b) return; lobFac = b.dataset.f; renderLobby(); });
+document.querySelectorAll('input[name=mode]').forEach(r => r.addEventListener('change', () => { localStorage.setItem('lf_mode', lobMode()); renderLobby(); }));
+{ const sm = new URLSearchParams(location.search).get('mode') || localStorage.getItem('lf_mode'); if (sm === 'vs') document.querySelector('input[name=mode][value=vs]').checked = true; }
+renderLobby();
 $('name').value = localStorage.getItem('lf_name') || '';
 $('room').value = new URLSearchParams(location.search).get('room') || '';
 loadModels(p => { $('go').textContent = `함선 불러오는 중… ${Math.round(p * 100)}%`; }).then(() => {
@@ -1195,11 +1396,14 @@ $('joinForm').addEventListener('submit', e => {
   const name = $('name').value.trim() || '파일럿';
   const ship = document.querySelector('input[name=ship]:checked').value;
   localStorage.setItem('lf_name', name); localStorage.setItem('lf_ship', ship);
-  me.shipKey = ship; me.ship = SHIPS[ship]; me.hp = me.ship.hp; me.ammo = me.ship.ammo;
-  if (me.obj) scene.remove(me.obj);
-  me.obj = instance(ship); scene.add(me.obj);
-  $('go').disabled = true; $('go').textContent = '접속 중…';
-  connect(name, ship, $('room').value.trim());
+  me.shipKey = ship; me.ship = SHIPS[ship]; me.hp = me.ship.hp; me.ammo = me.ship.ammo; mode = lobMode();
+  $('go').disabled = true; $('go').textContent = '기체 불러오는 중…';
+  loadModel(ship).then(() => {
+    if (me.obj) scene.remove(me.obj);
+    me.obj = instance(ship); scene.add(me.obj);
+    $('go').textContent = '접속 중…';
+    connect(name, ship, $('room').value.trim());
+  }).catch(err => { console.error(err); $('go').disabled = false; $('go').textContent = '출격'; lobMsg('기체 모델을 불러오지 못했어요'); });
 });
 requestAnimationFrame(frame);
-window.__lf = { fleetJump, cycleView, me };
+window.__lf = { fleetJump, cycleView, me, enemies, players, hitEnemy, get mode() { return mode; } };

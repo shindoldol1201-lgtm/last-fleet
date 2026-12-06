@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
-import { TICK_HZ, SHIPS, MOTHER, HOUNDS, HOUND, ENEMIES, WAVES, BOLT_SPEED } from './shared/config.js';
+import { TICK_HZ, SHIPS, MOTHER, HOUNDS, HOUND, ENEMIES, WAVES, BOLT_SPEED, VS, spawnOffset } from './shared/config.js';
 
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const PORT = +process.env.PORT || 3000;
@@ -71,19 +71,58 @@ function motherSurfacePoint() {
 
 // ---------------- 방(룸) ----------------
 const rooms = new Map();
-function getRoom(code) {
-  if (!rooms.has(code)) rooms.set(code, newRoom(code));
-  return rooms.get(code);
+function getRoom(code, mode) {
+  const key = mode + ':' + code;
+  if (!rooms.has(key)) rooms.set(key, newRoom(key, mode));
+  return rooms.get(key);
 }
-function newRoom(code) {
+function newRoom(code, mode) {
   const R = {
-    code, players: new Map(), enemies: new Map(), bolts: [], ev: [], nextE: 1,
+    code, mode, players: new Map(), enemies: new Map(), bolts: [], ev: [], nextE: 1,
     mother: { hp: MOTHER.hp }, hounds: HOUNDS.map(h => ({ p: [h.x, h.y, h.z], hp: HOUND.hp, cd: 0 })),
     phase: 'inter', timer: 6, sector: 1, wave: 0, queue: [], spawnCd: 0, spawnOrigin: [0, 0, -2400],
     rosterDirty: true, rosterT: 0, emptyT: 0, time: 0,
+    hive: { hp: VS.hive.hp, cd: 0 }, mcd: 0, tk: [0, 0],
   };
+  if (mode === 'vs') resetVs(R);
   return R;
 }
+// ---------------- 대전 모드 ----------------
+const team = pl => SHIPS[pl.ship].fac === 'leg' ? 1 : 0;
+const TEAM_NAME = ['휴먼 함대', '레기온'];
+function resetVs(R) {
+  R.enemies.clear(); R.bolts = []; R.queue = [];
+  R.phase = 'vs'; R.timer = VS.time; R.tk = [0, 0];
+  R.mother.hp = MOTHER.hp; R.hive.hp = VS.hive.hp;
+  R.hounds.forEach(h => { h.hp = 0; });
+  for (const pl of R.players.values()) { pl.kills = 0; pl.deaths = 0; pl.score = 0; pl.alive = false; pl.respawnAt = R.time + 1; }
+  R.rosterDirty = true;
+}
+function endVs(R, winner, why) {
+  if (R.phase !== 'vs') return;
+  R.phase = 'over'; R.timer = 12; R.winner = winner;
+  msg(R, winner < 0 ? `무승부 · ${why}` : `${TEAM_NAME[winner]} 승리 · ${why}`, 2);
+  R.ev.push(['win', winner]);
+}
+function damageBase(R, t, d, by) {
+  if (R.phase !== 'vs') return;
+  if (t === 0) {
+    R.mother.hp = Math.max(0, R.mother.hp - d);
+    if (R.mother.hp <= 0) { R.ev.push(['x', 0, 0, 0, 260]); endVs(R, 1, `${by ? by.name + '이(가) ' : ''}헤스페리아를 격침했어요`); }
+  } else {
+    R.hive.hp = Math.max(0, R.hive.hp - d);
+    if (R.hive.hp <= 0) { R.ev.push(['x', ...VS.hive.p, 240]); endVs(R, 0, `${by ? by.name + '이(가) ' : ''}레기온 하이브를 파괴했어요`); }
+  }
+}
+// 재출격 위치: 협동은 모두 헤스페리아, 대전의 레기온은 하이브
+function spawnPos(R, pl) {
+  const S = SHIPS[pl.ship], o = spawnOffset(S.len);
+  if (R.mode === 'vs' && team(pl) === 1) { const h = VS.hive.p; return [h[0] + rnd(-40, 40), h[1] - 90 - o * 0.4, h[2] - VS.hive.r - 80 - o]; }
+  if (R.mode === 'vs') return [rnd(-30, 30) * (o ? 5 : 1), -75 - o * 0.4, MOTHER.half + 40 + o];
+  return [rnd(-30, 30) * (o ? 5 : 1), -75 - o * 0.4, -MOTHER.half - 40 - o];
+}
+const nearOwnBase = (R, pl) => R.mode === 'vs' && team(pl) === 1 ? dist(pl.p, VS.hive.p) < VS.hive.r + 220 : motherDist(pl.p) < 220;
+const friendly = (R, a, b) => R.mode !== 'vs' || team(a) === team(b);
 function msg(R, text, level = 0) { R.ev.push(['m', text, level]); }
 function resetSector(R, sector) {
   R.enemies.clear(); R.bolts = []; R.queue = [];
@@ -126,7 +165,7 @@ function fireBolt(R, from, dir, dmg = 8, spread = 0.03) {
   R.ev.push(['b', r1(from[0]), r1(from[1]), r1(from[2]), r1(v[0]), r1(v[1]), r1(v[2])]);
 }
 
-function damagePlayer(R, pl, d, src) {
+function damagePlayer(R, pl, d, src, killer) {
   if (!pl.alive) return;
   pl.hp -= d;
   R.ev.push(['h', pl.id, Math.round(d), ...(src ? src.map(r1) : [])]);
@@ -134,7 +173,14 @@ function damagePlayer(R, pl, d, src) {
     pl.hp = 0; pl.alive = false; pl.respawnAt = R.time + 5; pl.deaths++; R.rosterDirty = true;
     R.ev.push(['x', r1(pl.p[0]), r1(pl.p[1]), r1(pl.p[2]), 14]);
     R.ev.push(['d', pl.id]);
-    msg(R, `${pl.name} 격추됨 · 5초 뒤 모함에서 재출격`, 0);
+    if (killer) {
+      killer.kills++; killer.score += Math.round(SHIPS[pl.ship].hp * 2 + 200);
+      R.ev.push(['pk', killer.id, pl.id]);
+      if (R.mode === 'vs') {
+        const t = team(killer); R.tk[t]++;
+        if (R.tk[t] >= VS.kills) endVs(R, t, `${VS.kills}킬 달성`);
+      }
+    } else msg(R, `${pl.name} 격추됨 · 5초 뒤 재출격`, 0);
   }
 }
 function damageMother(R, d) {
@@ -161,7 +207,7 @@ function killEnemy(R, e, killer) {
 function nearestPlayer(R, p, maxD = Infinity) {
   let best = null, bd = maxD;
   for (const pl of R.players.values()) {
-    if (!pl.alive || !pl.joined) continue;
+    if (!pl.alive || !pl.joined || (pl.cloakUntil > R.time && dist(pl.p, p) > 120)) continue;
     const d = dist(pl.p, p); if (d < bd) { bd = d; best = pl; }
   }
   return best;
@@ -291,7 +337,10 @@ function tickRoom(R) {
 
   // 페이즈
   R.timer -= DT;
-  if (R.phase === 'inter' && R.timer <= 0) startWave(R);
+  if (R.mode === 'vs') {
+    if (R.phase === 'vs' && R.timer <= 0) endVs(R, R.tk[0] === R.tk[1] ? -1 : R.tk[0] > R.tk[1] ? 0 : 1, `시간 종료 ${R.tk[0]} : ${R.tk[1]}`);
+    else if (R.phase === 'over' && R.timer <= 0) { resetVs(R); msg(R, '새 라운드 시작 · 양 진영 재출격', 1); }
+  } else if (R.phase === 'inter' && R.timer <= 0) startWave(R);
   else if (R.phase === 'lost' && R.timer <= 0) { resetSector(R, 1); msg(R, '새 함대 집결 · 섹터 1', 1); }
   else if (R.phase === 'clear' && R.timer <= 0) { R.phase = 'inter'; R.timer = 4; }
   if (R.phase === 'wave') {
@@ -316,20 +365,39 @@ function tickRoom(R) {
   // 플레이어 재출격 / 모함 근처 수리
   for (const pl of R.players.values()) {
     if (!pl.joined) continue;
-    if (!pl.alive && R.time >= pl.respawnAt) {
-      pl.alive = true; pl.hp = SHIPS[pl.ship].hp;
-      const sp = pl.ship === 'hound' ? [rnd(-200, 200), -160, -MOTHER.half - 200] : [rnd(-30, 30), -75, -MOTHER.half - 40];
+    if (!pl.alive && R.time >= pl.respawnAt && R.phase !== 'over') {
+      pl.alive = true; pl.hp = SHIPS[pl.ship].hp; pl.cloakUntil = 0;
+      const sp = spawnPos(R, pl);
       pl.p = sp; R.ev.push(['r', pl.id, ...sp]);
     }
-    if (pl.alive && motherDist(pl.p) < 220) pl.hp = Math.min(SHIPS[pl.ship].hp, pl.hp + 5 * DT);
+    if (pl.alive && nearOwnBase(R, pl)) pl.hp = Math.min(SHIPS[pl.ship].hp, pl.hp + 5 * DT);
     // 아울 지원기 주변 아군 자동 수리
     if (pl.alive) for (const o of R.players.values()) {
-      if (o.alive && o.ship === 'owl' && dist(o.p, pl.p) < 500) { pl.hp = Math.min(SHIPS[pl.ship].hp, pl.hp + (o === pl ? 1 : 2.5) * DT); break; }
+      if (o.alive && o.ship === 'owl' && friendly(R, o, pl) && dist(o.p, pl.p) < 500) { pl.hp = Math.min(SHIPS[pl.ship].hp, pl.hp + (o === pl ? 1 : 2.5) * DT); break; }
     }
   }
 
   // 적
   for (const e of [...R.enemies.values()]) tickEnemy(R, e, DT);
+
+  // 대전: 양 기지의 대공포가 가까운 상대 팀을 쏜다
+  if (R.mode === 'vs' && R.phase === 'vs') for (const t of [0, 1]) {
+    const B = t === 0 ? R : R.hive, key = t === 0 ? 'mcd' : 'cd';
+    if ((t === 0 ? R.mother.hp : R.hive.hp) <= 0) continue;
+    B[key] -= DT; if (B[key] > 0) continue;
+    let best = null, bd = VS.flak.range;
+    for (const pl of R.players.values()) {
+      if (!pl.alive || !pl.joined || team(pl) === t || pl.cloakUntil > R.time) continue;
+      const d = t === 0 ? motherDist(pl.p) : dist(pl.p, VS.hive.p) - VS.hive.r;
+      if (d < bd) { bd = d; best = pl; }
+    }
+    if (!best) continue;
+    B[key] = 1 / VS.flak.rof;
+    const miss = Math.random() < 0.4;
+    const to = miss ? add(best.p, mul(randDir(), rnd(10, 30))) : best.p;
+    R.ev.push(['bf', t, r1(to[0]), r1(to[1]), r1(to[2])]);
+    if (!miss) damagePlayer(R, best, VS.flak.dmg, t === 0 ? [0, 0, 0] : VS.hive.p);
+  }
 
   // 호위함 대공 사격
   R.hounds.forEach((h, i) => {
@@ -383,12 +451,12 @@ function broadcast(R) {
   const P = [], E = [];
   for (const pl of R.players.values()) {
     if (!pl.joined) continue;
-    P.push([pl.id, r1(pl.p[0]), r1(pl.p[1]), r1(pl.p[2]), ...pl.q.map(v => Math.round(v * 1000) / 1000), Math.ceil(pl.hp), pl.alive ? 1 : 0, pl.boost ? 1 : 0]);
+    P.push([pl.id, r1(pl.p[0]), r1(pl.p[1]), r1(pl.p[2]), ...pl.q.map(v => Math.round(v * 1000) / 1000), Math.ceil(pl.hp), pl.alive ? 1 : 0, pl.boost ? 1 : 0, pl.cloakUntil > R.time ? 1 : 0]);
   }
   for (const e of R.enemies.values()) {
     E.push([e.id, TYPES.indexOf(e.type), r1(e.p[0]), r1(e.p[1]), r1(e.p[2]), Math.round(e.f[0] * 100) / 100, Math.round(e.f[1] * 100) / 100, Math.round(e.f[2] * 100) / 100, Math.round(e.hp / e.max * 100), e.latch ? 1 : 0]);
   }
-  const snap = JSON.stringify({ t: 's', T: Math.round(R.time * 1000), ph: R.phase, sec: R.sector, wav: R.wave, tm: Math.max(0, Math.ceil(R.timer)), q: R.queue.length, m: Math.ceil(R.mother.hp), h: R.hounds.map(h => Math.max(0, Math.ceil(h.hp))), P, E, ev: R.ev });
+  const snap = JSON.stringify({ t: 's', T: Math.round(R.time * 1000), ph: R.phase, sec: R.sector, wav: R.wave, tm: Math.max(0, Math.ceil(R.timer)), q: R.queue.length, m: Math.ceil(R.mother.hp), md: R.mode, tk: R.tk, lb: Math.ceil(R.hive.hp), h: R.hounds.map(h => Math.max(0, Math.ceil(h.hp))), P, E, ev: R.ev });
   R.ev = [];
   R.rosterT -= DT;
   let roster = null;
@@ -416,13 +484,15 @@ wss.on('connection', ws => {
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (m.t === 'join' && !pl) {
       const code = clean(m.room, 12).toLowerCase() || 'main';
-      R = getRoom(code);
+      const mode = m.mode === 'vs' ? 'vs' : 'coop';
+      R = getRoom(code, mode);
       if (R.players.size >= 8) { ws.send(JSON.stringify({ t: 'full' })); return; }
       const ship = SHIPS[m.ship] ? m.ship : 'kestrel';
-      pl = { id: nextId++, ws, name: clean(m.name, 12) || '파일럿', ship, p: ship === 'hound' ? [0, -160, -MOTHER.half - 200] : [0, -75, -MOTHER.half - 40], q: [0, 0, 0, 1], v: [0, 0, 0], hp: SHIPS[ship].hp, alive: true, respawnAt: 0, score: 0, kills: 0, deaths: 0, boost: false, joined: true };
+      pl = { id: nextId++, ws, name: clean(m.name, 12) || '파일럿', ship, p: [0, 0, 0], q: [0, 0, 0, 1], v: [0, 0, 0], hp: SHIPS[ship].hp, alive: R.phase !== 'over', respawnAt: R.time + 1, score: 0, kills: 0, deaths: 0, boost: false, joined: true, cloakUntil: 0 };
+      pl.p = spawnPos(R, pl);
       R.players.set(pl.id, pl); R.rosterDirty = true; R.rosterT = 0;
-      ws.send(JSON.stringify({ t: 'welcome', id: pl.id, room: code, spawn: pl.p }));
-      msg(R, `${pl.name} 합류 (${SHIPS[ship].name})`, 0);
+      ws.send(JSON.stringify({ t: 'welcome', id: pl.id, room: code, mode, spawn: pl.p }));
+      msg(R, `${pl.name} 합류 (${R.mode === 'vs' ? TEAM_NAME[team(pl)] + ' · ' : ''}${SHIPS[ship].name})`, 0);
       return;
     }
     if (!pl) return;
@@ -434,15 +504,26 @@ wss.on('connection', ws => {
       if (Array.isArray(m.v) && m.v.length === 3) pl.v = m.v.map(Number);
       pl.boost = !!m.b;
       if (m.sh > 0) R.ev.push(['sh', pl.id, Math.min(6, m.sh | 0)]);
-      if (Array.isArray(m.ms)) for (const x of m.ms.slice(0, 4)) R.ev.push(['ms', pl.id, x | 0, SHIPS[pl.ship].special === 'torpedo' ? 1 : 0]);
-    } else if (m.t === 'heal' && pl.ship === 'owl' && pl.alive && R.time >= (pl.healAt || 0)) {
-      pl.healAt = R.time + 10;
-      for (const o of R.players.values()) if (o.alive && dist(o.p, pl.p) < 450) o.hp = Math.min(SHIPS[o.ship].hp, o.hp + 35);
-      R.ev.push(['heal', pl.id]);
+      if (Array.isArray(m.ms)) for (const x of m.ms.slice(0, 8)) R.ev.push(['ms', pl.id, x | 0, SHIPS[pl.ship].special === 'torpedo' ? 1 : 0]);
+      if (m.rl) R.ev.push(['rl', pl.id]);
+      if (m.mn) R.ev.push(['mn', pl.id]);
+    } else if (m.t === 'heal' && SHIPS[pl.ship].heal && pl.alive && R.time >= (pl.healAt || 0)) {
+      const H = SHIPS[pl.ship].heal;
+      pl.healAt = R.time + H.cd - 0.2;
+      for (const o of R.players.values()) if (o.alive && friendly(R, o, pl) && dist(o.p, pl.p) < H.r) o.hp = Math.min(SHIPS[o.ship].hp, o.hp + H.amt);
+      R.ev.push(['heal', pl.id, H.r, H.amt, H.rearm ? 1 : 0]);
+    } else if (m.t === 'cloak' && SHIPS[pl.ship].special === 'cloak' && pl.alive && R.time >= (pl.cloakAt || 0)) {
+      const S = SHIPS[pl.ship];
+      pl.cloakAt = R.time + S.cd - 0.2; pl.cloakUntil = R.time + S.dur;
+      R.ev.push(['ck', pl.id]);
     } else if (m.t === 'hit') {
-      const e = R.enemies.get(m.id | 0);
-      const d = Math.min(SHIPS[pl.ship].maxHit, Math.max(0, +m.d || 0));
-      if (e && pl.alive) { e.hp -= d; if (e.hp <= 0) killEnemy(R, e, pl); }
+      const id = m.id | 0, d = Math.min(SHIPS[pl.ship].maxHit, Math.max(0, +m.d || 0));
+      if (!pl.alive || !d) return;
+      if (id > 0) { const e = R.enemies.get(id); if (e) { e.hp -= d; if (e.hp <= 0) killEnemy(R, e, pl); } return; }
+      if (R.mode !== 'vs' || R.phase !== 'vs') return;
+      if (id === -100001 || id === -100002) { const t = id === -100001 ? 0 : 1; if (team(pl) !== t) damageBase(R, t, d, pl); return; }
+      const o = R.players.get(-id);
+      if (o && o.alive && o.joined && team(o) !== team(pl)) damagePlayer(R, o, d, pl.p, pl);
     }
   });
   ws.on('close', () => {

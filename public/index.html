@@ -13,11 +13,17 @@
 <!-- 로비 -->
 <div id="lobby">
   <div class="lob">
-    <p class="kick">협동 우주 전투 · 최대 8명</p>
+    <p class="kick">협동 · 팀 대전 우주 전투 · 최대 8명</p>
     <h1>최후의 함대<span>헤스페리아</span></h1>
-    <p class="intro">기계군 레기온이 피난 함대를 덮쳐요. 동료들과 함께 모함 헤스페리아를 지키고, 다섯 번째 웨이브의 중계함을 파괴하면 다음 섹터로 도약해요.</p>
+    <p class="intro">기계군 레기온이 피난 함대를 덮쳐요. 협동에선 동료들과 모함 헤스페리아를 지키고, 팀 대전에선 휴먼과 레기온으로 나뉘어 서로의 기지를 노려요.</p>
     <form id="joinForm" autocomplete="off">
       <label class="fld"><span>콜사인</span><input id="name" maxlength="12" placeholder="예: 매버릭" required></label>
+      <fieldset class="modes"><legend>모드</legend>
+        <label><input type="radio" name="mode" value="coop" checked><span><b>협동</b><small>모두 함께 레기온 AI와 싸워요</small></span></label>
+        <label><input type="radio" name="mode" value="vs"><span><b>팀 대전</b><small>휴먼 팀 vs 레기온 팀</small></span></label>
+      </fieldset>
+      <p class="modehint" id="modeHint"></p>
+      <div class="ftabs" id="facTabs" role="group" aria-label="진영"></div>
       <div class="ships" id="ships" role="radiogroup" aria-label="기체 선택"></div>
       <label class="fld"><span>방 코드 <em>(비우면 공개 방)</em></span><input id="room" maxlength="12" placeholder="친구끼리 같은 코드 입력"></label>
       <button id="go" type="submit" disabled>함선 불러오는 중…</button>
@@ -29,7 +35,8 @@
         <li><b>좌클릭 / Space</b> 기관포 · <b>우클릭 / F</b> 특수 무기 (미사일·어뢰는 조준선 안에 잠시 두면 잠김)</li>
         <li><b>W / S · 휠</b> 추력 (0까지 내리면 정지) · <b>X</b> 즉시 정지 · <b>Shift</b> 부스트</li>
         <li><b>V</b> 시점 전환 (근접 / 원거리 / 조종석) · <b>L</b> 수평 유지 ↔ 자유 비행 (자유 비행은 A/D 롤)</li>
-        <li><b>Tab</b> 점수판 · 모함 가까이 있으면 장갑 수리와 미사일 재보급</li>
+        <li><b>Tab</b> 점수판 · 내 기지(모함/하이브) 가까이 있으면 장갑 수리와 탄약 재보급</li>
+        <li><b>특수 무기</b> 수리·보급 펄스, 다연장 미사일, 레일건(1초 충전 뒤 관통), 기뢰(뒤로 투하), 은신(6초)</li>
         <li><b>모바일</b> 왼쪽 드래그 조종 · 오른쪽 버튼 사격</li>
       </ul>
     </details>
@@ -38,7 +45,14 @@
 
 <!-- HUD -->
 <div id="hud" hidden>
-  <div class="panel tl">
+  <div class="panel tl" id="vsBox" hidden>
+    <div class="lbl">팀 대전 · <span id="teamV"></span></div>
+    <div class="vsrow"><span class="b">헤스페리아</span><span id="vsHt">1500</span></div>
+    <div class="bar"><i id="vsH" style="background:var(--blue)"></i></div>
+    <div class="vsrow"><span class="r">레기온 하이브</span><span id="vsLt">1500</span></div>
+    <div class="bar"><i id="vsL" style="background:var(--red)"></i></div>
+  </div>
+  <div class="panel tl" id="coopBox">
     <div class="lbl">모함 헤스페리아</div>
     <div class="val"><span id="mHp">1500</span><small> / 1,500</small></div>
     <div class="bar"><i id="mBar" style="background:var(--blue)"></i></div>

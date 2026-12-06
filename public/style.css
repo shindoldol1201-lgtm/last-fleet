@@ -135,3 +135,23 @@ input:focus{outline:2px solid var(--yellow);outline-offset:1px}
 .incp .wpn{display:none}
 .threattxt{top:calc(50% + 120px)}
 .toast{top:auto;bottom:130px}
+
+/* 모드 · 진영 탭 */
+.modes{border:0;padding:0;margin:0 0 6px;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.modes legend{font-size:12px;color:var(--mute);margin-bottom:6px;padding:0}
+.modes label{cursor:pointer}
+.modes input{position:absolute;opacity:0;width:1px;height:1px}
+.modes span{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:10px;padding:9px 12px;background:rgba(0,0,0,.35)}
+.modes small{color:var(--mute);font-size:12px}
+.modes input:checked+span{border-color:var(--yellow);box-shadow:0 0 0 1px var(--yellow)}
+.modes input:focus-visible+span{outline:2px solid var(--yellow);outline-offset:2px}
+.modehint{font-size:12.5px;color:var(--mute);margin:0 0 10px;min-height:2.6em}
+.ftabs{display:flex;gap:8px;margin:0 0 10px}
+.ftab{flex:1;font:inherit;color:inherit;background:rgba(0,0,0,.35);border:1px solid var(--line);border-radius:999px;padding:8px 12px;cursor:pointer}
+.ftab small{color:var(--mute)}
+.ftab.hum.on{border-color:var(--blue);background:rgba(80,160,255,.16)}
+.ftab.leg.on{border-color:var(--red);background:rgba(255,75,58,.16)}
+.ships{max-height:44vh;overflow-y:auto;padding:2px;grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.ship b em{font-style:normal;font-weight:400;font-size:11px;color:var(--mute);margin-left:4px}
+.vsrow{display:flex;justify-content:space-between;font-size:13px;margin-top:6px}
+#hud.cloaked .vign{opacity:1!important;box-shadow:inset 0 0 160px rgba(60,140,255,.75)}

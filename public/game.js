@@ -493,7 +493,7 @@ function syncYawPitch() {
   me.yaw = Math.atan2(-f.x, -f.z); me.pitch = Math.asin(Math.max(-1, Math.min(1, f.y)));
 }
 // 터치
-let touchStickId = null, touchBoost = false;
+let touchStickId = null, touchBoost = false, aimId = null, aimO = null; const aim = { x: 0, y: 0 };
 if (TOUCH) {
   const ts = $('tStick'), knob = ts.querySelector('i');
   ts.addEventListener('pointerdown', e => { touchStickId = e.pointerId; try { ts.setPointerCapture(e.pointerId); } catch {} audioInit(); moveStick(e); });
@@ -510,6 +510,14 @@ if (TOUCH) {
   hold('tBoost', () => { touchBoost = true; }, () => { touchBoost = false; });
   hold('tMsl', () => { wantSpecial = true; }, () => {});
   hold('tView', () => cycleView(), () => {});
+  // 오른쪽 화면 드래그: 조준(상하·좌우)
+  const ap = $('tAim'), ring = ap.querySelector('i');
+  ap.addEventListener('pointerdown', e => { if (aimId != null) return; aimId = e.pointerId; aimO = { x: e.clientX, y: e.clientY }; try { ap.setPointerCapture(e.pointerId); } catch {} audioInit();
+    ring.style.display = 'block'; const r = ap.getBoundingClientRect(); ring.style.left = (e.clientX - r.left) + 'px'; ring.style.top = (e.clientY - r.top) + 'px'; });
+  ap.addEventListener('pointermove', e => { if (e.pointerId !== aimId) return; const c = v => Math.max(-1, Math.min(1, v));
+    aim.x = c((e.clientX - aimO.x) / 70); aim.y = c((e.clientY - aimO.y) / 70); });
+  const aimEnd = e => { if (e.pointerId !== aimId) return; aimId = null; aim.x = aim.y = 0; ring.style.display = 'none'; };
+  ap.addEventListener('pointerup', aimEnd); ap.addEventListener('pointercancel', aimEnd);
   hold('tSlow', () => { me.throttle = Math.max(0, me.throttle - 0.25); }, () => {});
   hold('tFast', () => { me.throttle = Math.min(1, me.throttle + 0.25); }, () => {});
 }
@@ -760,6 +768,11 @@ function fly(dt) {
   if (!TOUCH || touchStickId == null) { const k = Math.exp(-dt * (TOUCH ? 8 : 1.6)); stick.x *= k; stick.y *= k; }
   const dz = v => Math.abs(v) < 0.04 ? 0 : (v - Math.sign(v) * 0.04) / 0.96;
   let sx = dz(stick.x), sy = dz(stick.y);
+  if (TOUCH) {
+    // 왼쪽 조이스틱: 위/아래 = 가속/감속, 좌우 = 선회 · 오른쪽 드래그 = 조준
+    if (touchStickId != null) me.throttle = Math.max(0, Math.min(1, me.throttle - sy * dt * 0.9));
+    sx = Math.max(-1, Math.min(1, sx * 0.8 + aim.x)); sy = aim.y;
+  }
   // H: 모함 쪽으로 자동 선회
   const homing = keys.KeyH;
   if (homing) {
@@ -1283,7 +1296,7 @@ function drawHud(dt) {
   }
   // 터치: 특수 버튼에 남은 탄·재사용 시간 표시
   if (TOUCH) $('tMsl').innerHTML = `${SPEC_SHORT[S.special]}<br><small>${COOLDOWN_SPEC(S.special) ? (me.abT > 0 ? '작동' : me.specCd > 0 ? Math.ceil(me.specCd) + '초' : '준비') : me.ammo}</small>`;
-  $('spdV').textContent = `${me.speed | 0} m/s`; $('thrBar').style.width = (me.throttle * 100) + '%'; $('bstBar').style.width = (me.boost * 100) + '%';
+  $('spdV').textContent = `${me.speed | 0} m/s`; $('thrBar').style.width = (me.throttle * 100) + '%'; if (TOUCH) $('tThr').style.height = (me.throttle * 100) + '%'; $('bstBar').style.width = (me.boost * 100) + '%';
   $('hud').classList.toggle('cloaked', me.cloakT > 0);
   $('modeV').textContent = `${VIEW_NAMES[view]} · ${assist ? '수평 유지' : '자유 비행'}`;
   drawRadar(); drawCompass();

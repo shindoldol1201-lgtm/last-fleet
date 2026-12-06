@@ -191,3 +191,11 @@ body.is-touch .tb.slow{left:154px;bottom:16px;width:50px;height:50px;font-size:1
 body.is-touch .tb:active{background:rgba(255,210,63,.25)}
 body.is-touch .statustxt{top:auto;bottom:170px;font-size:12px}
 @media (orientation:portrait){body.is-touch .exitbtn{right:auto;left:12px;top:128px}body.is-touch #hud::after{content:"가로로 돌리면 더 넓게 보여요";position:absolute;left:50%;top:auto;bottom:178px;transform:translateX(-50%);font-size:12px;color:var(--mute);white-space:nowrap}}
+
+.taim{position:absolute;left:45%;right:0;top:0;bottom:0;pointer-events:auto;touch-action:none}
+.taim i{display:none;position:absolute;width:70px;height:70px;margin:-35px;border-radius:50%;border:1px dashed rgba(255,255,255,.35)}
+body.is-touch .tb.fast,body.is-touch .tb.slow{display:none}
+.tstick::before{content:"가속";position:absolute;top:-18px;left:0;right:0;text-align:center;font-size:10px;color:var(--mute)}
+.tstick::after{content:"감속";position:absolute;bottom:-16px;left:0;right:0;text-align:center;font-size:10px;color:var(--mute)}
+.tthr{position:absolute;right:-14px;top:10%;bottom:10%;width:5px;border-radius:3px;background:rgba(255,255,255,.12)}
+.tthr u{position:absolute;left:0;right:0;bottom:0;border-radius:3px;background:#7fd6ff}

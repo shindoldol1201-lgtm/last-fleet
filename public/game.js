@@ -438,10 +438,59 @@ let assist = localStorage.getItem('lf_assist') !== '0';     // 수평 유지 비
 let view = +(localStorage.getItem('lf_view') || 0);           // 0 근접 추격, 1 원거리, 2 조종석
 const VIEW_NAMES = ['근접 추격 시점', '원거리 시점', '조종석 시점'];
 
+// ---------------- 자동 추적 ----------------
+let autoChase = false, chaseE = null, chaseCap = 1;
+let autoFire = localStorage.getItem('lf_autofire') === '1';
+function toggleAutoFire(on = !autoFire) {
+  autoFire = on; localStorage.setItem('lf_autofire', on ? '1' : '0');
+  const b = $('tAuto'); if (b) b.classList.toggle('on', on);
+  toast(on ? '자동 발사 켜짐 · 조준선에 적이 들어오면 쏴요 (T)' : '자동 발사 꺼짐 (T)');
+}
+// 조준이 맞았는지: 예측 위치가 조준선 안에 들어오고 사거리 안일 때
+function autoFireReady(best, fwd) {
+  if (!best || me.heat > 80) return false; // 과열 직전엔 쉬어서 과열 잠금 방지
+  const d = best.obj.position.distanceTo(me.pos);
+  if (me.ship.turret) return d < 1700;
+  if (d > BULLET_SPEED * 1.4) return false;
+  const lp = best.hist && best.hist.length > 1 ? leadPoint(best, me.pos) : best.obj.position.clone();
+  const to = lp.sub(me.pos); const ang = to.angleTo(fwd);
+  return ang < Math.atan2(eR(best) * 0.9, to.length()) + 0.025;
+}
+function toggleChase(on = !autoChase) {
+  autoChase = on; chaseE = null;
+  const b = $('tChase'); if (b) b.classList.toggle('on', on);
+  if (on) { pickChase(); toast(chaseE ? `자동 추적: ${eName(chaseE)} (R로 해제)` : '자동 추적 켜짐 · 주변에 적이 없어요'); }
+  else toast('자동 추적 꺼짐');
+}
+function chaseValid(e) { return e && enemies.get(e.id) === e && e.obj.visible && visibleEnemy(e) && (e.hp == null || e.hp > 0); }
+function pickChase() {
+  // 조준 중인 적 우선, 없으면 가장 가까운 적 (기지는 다른 적이 없을 때만)
+  if (chaseValid(me.target)) { chaseE = me.target; return; }
+  let best = null, bd = Infinity;
+  for (const e of enemies.values()) {
+    if (!chaseValid(e)) continue;
+    const d = e.obj.position.distanceTo(me.pos) + (e.base ? 1e5 : 0);
+    if (d < bd && d < 8000 + (e.base ? 1e5 : 0)) { bd = d; best = e; }
+  }
+  const prev = chaseE; chaseE = best;
+  if (best && prev && prev !== best) toast(`다음 표적: ${eName(best)}`);
+}
+function chaseSteer() {
+  if (!chaseValid(chaseE)) { const had = chaseE; pickChase(); if (!chaseE) { if (had) toast('추적할 적이 없어요'); return null; } }
+  const surf = eSurf(chaseE, me.pos); chaseCap = surf < 350 ? 0.4 + Math.max(0, surf) / 350 * 0.6 : 1; // 너무 붙으면 감속
+  const tp = chaseE.hist && chaseE.hist.length > 1 ? leadPoint(chaseE, me.pos) : chaseE.obj.position.clone(); // 예측 사격 방향
+  const to = tp.sub(me.pos).normalize().applyQuaternion(me.quat.clone().invert());
+  let ax = Math.max(-1, Math.min(1, to.x * 2.5)), ay = Math.max(-1, Math.min(1, -to.y * 2.5));
+  if (to.z > 0) ax = ax >= 0 ? 1 : -1; // 뒤에 있으면 크게 선회
+  return [ax, ay];
+}
+
 // ---------------- 입력 ----------------
 addEventListener('keydown', e => {
   if (!joined || e.target.tagName === 'INPUT') return;
-  if (e.repeat && ['KeyV', 'KeyL', 'KeyX'].includes(e.code)) return;
+  if (e.repeat && ['KeyV', 'KeyL', 'KeyX', 'KeyR', 'KeyT'].includes(e.code)) return;
+  if (e.code === 'KeyR') toggleChase();
+  if (e.code === 'KeyT') toggleAutoFire();
   keys[e.code] = true;
   if (e.code === 'Tab') { e.preventDefault(); $('score').hidden = false; renderScore(); }
   if (e.code === 'KeyF') wantSpecial = true;
@@ -514,6 +563,8 @@ if (TOUCH) {
   hold('tBoost', () => { touchBoost = true; }, () => { touchBoost = false; });
   hold('tMsl', () => { wantSpecial = true; }, () => {});
   hold('tView', () => cycleView(), () => {});
+  hold('tChase', () => toggleChase(), () => {});
+  hold('tAuto', () => toggleAutoFire(), () => {});
   // 오른쪽 화면 드래그: 조준(상하·좌우)
   const ap = $('tAim'), ring = ap.querySelector('i');
   ap.addEventListener('pointerdown', e => { if (aimId != null) return; aimId = e.pointerId; aimO = { x: e.clientX, y: e.clientY }; try { ap.setPointerCapture(e.pointerId); } catch {} audioInit();
@@ -543,7 +594,7 @@ function connect(name, ship, room) {
 function send(o) { if (net.ws && net.ws.readyState === 1) net.ws.send(JSON.stringify(o)); }
 
 function onWelcome(m) {
-  me.id = m.id; roomCode = m.room; joined = true; mode = m.mode || 'coop';
+  me.id = m.id; roomCode = m.room; joined = true; $('tAuto').classList.toggle('on', autoFire); mode = m.mode || 'coop';
   placeAt(m.spawn);
   hive.visible = mode === 'vs';
   $('vsBox').hidden = mode !== 'vs'; $('coopBox').hidden = mode === 'vs';
@@ -788,6 +839,11 @@ function fly(dt) {
   sx = turnIn.x; sy = turnIn.y;
   // H: 모함 쪽으로 자동 선회
   const homing = keys.KeyH;
+  chaseCap = 1;
+  if (autoChase && !homing) {
+    const a = chaseSteer();
+    if (a) { sx = Math.max(-1, Math.min(1, a[0] + sx * 0.6)); sy = Math.max(-1, Math.min(1, a[1] + sy * 0.6)); } // 직접 조작하면 살짝 보정 가능
+  }
   if (homing) {
     const to = homePos().sub(me.pos).normalize().applyQuaternion(me.quat.clone().invert());
     sx = Math.max(-1, Math.min(1, to.x * 3)); sy = Math.max(-1, Math.min(1, -to.y * 3));
@@ -810,7 +866,7 @@ function fly(dt) {
   if (keys.KeyS) me.throttle = Math.max(0, me.throttle - dt * 0.6);
   me.boosting = (keys.ShiftLeft || keys.ShiftRight || touchBoost) && me.boost > 0.02;
   me.boost = me.boosting ? Math.max(0, me.boost - dt / 4) : Math.min(1, me.boost + dt / 7);
-  const target = (me.boosting ? S.boost : S.cruise * me.throttle) * speedMul();
+  const target = (me.boosting ? S.boost : S.cruise * me.throttle * chaseCap) * speedMul();
   me.speed += (target - me.speed) * Math.min(1, dt * (me.boosting ? 2.2 : 1.4));
   const fwd = FWD.clone().applyQuaternion(me.quat);
   me.vel.copy(fwd).multiplyScalar(me.speed);
@@ -858,7 +914,8 @@ function fly(dt) {
   // 기관포 / 포탑
   me.gunCd -= dt; me.overheat -= dt;
   me.heat = Math.max(0, me.heat - dt * (me.overheat > 0 ? 25 : 32));
-  if (firing && me.overheat <= 0 && me.gunCd <= 0) {
+  const autoShot = autoFire && !firing && autoFireReady(best, fwd);
+  if ((firing || autoShot) && me.overheat <= 0 && me.gunCd <= 0) {
     me.gunCd = 1 / S.rof; me.heat += S.turret ? 3.2 : 5.5;
     if (me.heat >= 100) { me.overheat = 1.6; feed('기관포 과열!', 'r'); }
     me.gunSide = (me.gunSide + 1) % S.guns.length;
@@ -1974,4 +2031,4 @@ $('joinForm').addEventListener('submit', e => {
   }).catch(err => { console.error(err); $('go').disabled = false; $('go').textContent = '출격'; lobMsg('기체 모델을 불러오지 못했어요'); });
 });
 requestAnimationFrame(frame);
-window.__lf = { fleetJump, cycleView, me, enemies, players, hitEnemy, gridOf, gridHit, obstacles, get mode() { return mode; } };
+window.__lf = { fleetJump, toggleChase, toggleAutoFire, get chaseE() { return chaseE; }, cycleView, me, enemies, players, hitEnemy, gridOf, gridHit, obstacles, get mode() { return mode; } };

@@ -203,3 +203,14 @@ body.is-touch .tb.fast,body.is-touch .tb.slow{display:none}
 .sensrow output{float:right;color:var(--yellow);font-weight:700}
 .sensrow input{width:100%;accent-color:var(--yellow);height:28px}
 .sensrow span{display:flex;justify-content:space-between;color:var(--mute)}
+.tb.chase{right:250px;bottom:310px;width:62px;height:62px;font-size:12px}
+body.is-touch .tb.chase{right:184px;bottom:92px;width:52px;height:52px;font-size:11px}
+.tb.chase.on{border-color:var(--yellow);color:var(--yellow);background:rgba(255,210,63,.18)}
+.tb.auto{right:250px;bottom:390px;width:62px;height:62px;font-size:11px;line-height:1.1}
+body.is-touch .tb.auto{right:184px;bottom:152px;width:52px;height:52px;font-size:10px}
+.tb.auto.on{border-color:var(--yellow);color:var(--yellow);background:rgba(255,210,63,.18)}
+@media (orientation:portrait){
+  body.is-touch .tb.chase{right:22px;bottom:196px}
+  body.is-touch .tb.auto{right:22px;bottom:258px}
+  body.is-touch #hud::after{bottom:auto;top:240px}
+}

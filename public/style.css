@@ -199,3 +199,7 @@ body.is-touch .tb.fast,body.is-touch .tb.slow{display:none}
 .tstick::after{content:"감속";position:absolute;bottom:-16px;left:0;right:0;text-align:center;font-size:10px;color:var(--mute)}
 .tthr{position:absolute;right:-14px;top:10%;bottom:10%;width:5px;border-radius:3px;background:rgba(255,255,255,.12)}
 .tthr u{position:absolute;left:0;right:0;bottom:0;border-radius:3px;background:#7fd6ff}
+.sensrow{display:flex;flex-direction:column;gap:6px;font-size:14px;color:var(--ink);margin:2px 0 6px}
+.sensrow output{float:right;color:var(--yellow);font-weight:700}
+.sensrow input{width:100%;accent-color:var(--yellow);height:28px}
+.sensrow span{display:flex;justify-content:space-between;color:var(--mute)}

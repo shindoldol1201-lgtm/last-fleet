@@ -432,6 +432,8 @@ const hostile = ship => mode === 'vs' && teamOf(ship) !== myTeam();
 // 내 기지 위치(대전 레기온은 하이브)
 const homePos = () => mode === 'vs' && myTeam() === 1 ? V(...VS.hive.p) : V(0, 0, 0);
 const homeDist = p => mode === 'vs' && myTeam() === 1 ? p.distanceTo(V(...VS.hive.p)) - VS.hive.r : capsuleDist(p);
+let sens = Math.max(0.3, Math.min(1.6, +(localStorage.getItem('lf_sens') || 0.7))); // 조작 감도
+const turnIn = { x: 0, y: 0 }; // 부드럽게 따라가는 실제 선회 입력
 let assist = localStorage.getItem('lf_assist') !== '0';     // 수평 유지 비행 보조
 let view = +(localStorage.getItem('lf_view') || 0);           // 0 근접 추격, 1 원거리, 2 조종석
 const VIEW_NAMES = ['근접 추격 시점', '원거리 시점', '조종석 시점'];
@@ -472,14 +474,16 @@ function leaveGame() {
 }
 $('exitBtn').addEventListener('click', openMenu);
 $('mResume').addEventListener('click', closeMenu);
+{ const sl = $('sens'), out = $('sensV'); sl.value = sens; out.textContent = Math.round(sens * 100) + '%';
+  sl.addEventListener('input', () => { sens = +sl.value; out.textContent = Math.round(sens * 100) + '%'; localStorage.setItem('lf_sens', sens); }); }
 $('mQuit').addEventListener('click', leaveGame);
 addEventListener('keydown', e => { if (e.code === 'Escape' && joined && !$('menu').hidden) closeMenu(); });
 document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && joined && !TOUCH && me.alive) openMenu(); });
 document.addEventListener('pointerlockchange', () => { $('lockHint').hidden = document.pointerLockElement === canvas || TOUCH; if (!document.pointerLockElement) firing = false; });
 addEventListener('mousemove', e => {
   if (document.pointerLockElement !== canvas) return;
-  stick.x = Math.max(-1, Math.min(1, stick.x + e.movementX * 0.0032));
-  stick.y = Math.max(-1, Math.min(1, stick.y + e.movementY * 0.0032));
+  stick.x = Math.max(-1, Math.min(1, stick.x + e.movementX * 0.0032 * sens));
+  stick.y = Math.max(-1, Math.min(1, stick.y + e.movementY * 0.0032 * sens));
   const l = Math.hypot(stick.x, stick.y); if (l > 1) { stick.x /= l; stick.y /= l; }
 });
 function cycleView() { view = (view + 1) % 3; localStorage.setItem('lf_view', view); toast(VIEW_NAMES[view] + ' (V)'); applyView(); }
@@ -515,7 +519,7 @@ if (TOUCH) {
   ap.addEventListener('pointerdown', e => { if (aimId != null) return; aimId = e.pointerId; aimO = { x: e.clientX, y: e.clientY }; try { ap.setPointerCapture(e.pointerId); } catch {} audioInit();
     ring.style.display = 'block'; const r = ap.getBoundingClientRect(); ring.style.left = (e.clientX - r.left) + 'px'; ring.style.top = (e.clientY - r.top) + 'px'; });
   ap.addEventListener('pointermove', e => { if (e.pointerId !== aimId) return; const c = v => Math.max(-1, Math.min(1, v));
-    aim.x = c((e.clientX - aimO.x) / 70); aim.y = c((e.clientY - aimO.y) / 70); });
+    aim.x = c((e.clientX - aimO.x) / 110); aim.y = c((e.clientY - aimO.y) / 110); });
   const aimEnd = e => { if (e.pointerId !== aimId) return; aimId = null; aim.x = aim.y = 0; ring.style.display = 'none'; };
   ap.addEventListener('pointerup', aimEnd); ap.addEventListener('pointercancel', aimEnd);
   hold('tSlow', () => { me.throttle = Math.max(0, me.throttle - 0.25); }, () => {});
@@ -770,9 +774,18 @@ function fly(dt) {
   let sx = dz(stick.x), sy = dz(stick.y);
   if (TOUCH) {
     // 왼쪽 조이스틱: 위/아래 = 가속/감속, 좌우 = 선회 · 오른쪽 드래그 = 조준
-    if (touchStickId != null) me.throttle = Math.max(0, Math.min(1, me.throttle - sy * dt * 0.9));
-    sx = Math.max(-1, Math.min(1, sx * 0.8 + aim.x)); sy = aim.y;
+    // 대각선으로 밀 때 속도가 같이 바뀌지 않게 위아래는 넓은 데드존
+    const ty = Math.abs(sy) < 0.35 ? 0 : (sy - Math.sign(sy) * 0.35) / 0.65;
+    if (touchStickId != null) me.throttle = Math.max(0, Math.min(1, me.throttle - ty * dt * 0.7));
+    sx = Math.max(-1, Math.min(1, sx * 0.7 + aim.x)); sy = aim.y;
   }
+  // 감도: 가운데는 미세하게, 끝까지 밀면 크게 (expo) + 감도 배율 + 부드러운 반응
+  const expo = v => Math.sign(v) * Math.pow(Math.abs(v), 1.7);
+  const gain = TOUCH ? sens : 1; // 마우스는 이동량에 이미 감도 적용
+  const smooth = Math.min(1, dt * 7);
+  turnIn.x += (Math.max(-1, Math.min(1, expo(sx) * gain)) - turnIn.x) * smooth;
+  turnIn.y += (Math.max(-1, Math.min(1, expo(sy) * gain)) - turnIn.y) * smooth;
+  sx = turnIn.x; sy = turnIn.y;
   // H: 모함 쪽으로 자동 선회
   const homing = keys.KeyH;
   if (homing) {
